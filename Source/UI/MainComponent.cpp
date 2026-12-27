@@ -179,7 +179,7 @@ public:
   {
     // Put the prompt message in the dialog title so screen readers speak it on open.
     setTitle(message.isNotEmpty() ? message : TR("app.title"));
-    setFocusContainerType(juce::Component::FocusContainerType::focusContainer);
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
     setWantsKeyboardFocus(false);
     for (const auto &[text, result] : choices)
     {
@@ -1116,23 +1116,19 @@ MainComponent::MainComponent(bool enableAudioDevice)
   };
   toolbar.onToggleParameters = [this](bool visible)
   {
+    const bool manageFocus = AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive();
+    if (manageFocus && !visible && parameterPanel.hasKeyboardFocus(true))
+      pianoRoll.grabKeyboardFocus();
+
     workspace.showPanel("parameters", visible);
-    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    if (!manageFocus || !visible)
       return;
     auto safeThis = juce::Component::SafePointer<MainComponent>(this);
-    juce::MessageManager::callAsync([safeThis, visible]
+    juce::MessageManager::callAsync([safeThis]
     {
-      auto *self = safeThis.getComponent();
-      if (self == nullptr)
-        return;
-      if (visible)
-      {
-        self->parameterPanel.focusFirstControl();
-      }
-      else if (self->parameterPanel.hasKeyboardFocus(true))
-      {
-        self->pianoRoll.grabKeyboardFocus();
-      }
+      if (auto *self = safeThis.getComponent())
+        if (self->workspace.isPanelVisible("parameters"))
+          self->parameterPanel.focusFirstControl();
     });
   };
   toolbar.onToggleLeftPanel = [this](bool visible)
@@ -6412,7 +6408,7 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
       return false;
     {
       const bool nextVisible = !workspace.isPanelVisible("parameters");
-      workspace.showPanel("parameters", nextVisible);
+      toolbar.onToggleParameters(nextVisible);
       toolbar.setParametersVisible(nextVisible);
       AccessibilityUI::ScreenReaderAnnouncer::announce(
           pianoRoll,
