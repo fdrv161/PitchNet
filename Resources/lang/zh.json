@@ -397,7 +397,7 @@
   "a11y.split_at_pitch_jump": "已在音高跳变处切分，{pitch}",
   "a11y.chord_group": "和弦，{count} 个音符",
   "a11y.active": "当前活动",
-  "a11y.hint_edit_modifier": "请使用 Ctrl+上下键编辑，Ctrl+Shift 微调音分，Ctrl+Alt 忽略调式按半音移动",
+  "a11y.hint_edit_modifier": "使用 Ctrl+上下方向键编辑。按住 Ctrl+Shift 可微调，按住 Ctrl+Alt 可忽略调式按半音移动音高。",
   "a11y.cmd.compare_reference": "与参考轨道对比",
   "a11y.ref.none": "未固定参考轨道",
   "a11y.ref.need_track_view": "请切换到轨道视图以与参考轨道对比",
@@ -433,6 +433,6 @@
   "a11y.ref.interval_M7": "大七度",
   "a11y.ref.interval_octave": "八度",
   "a11y.ref.ms_short": "{sign}{ms} ms",
-  "a11y.help_short": "左右方向键选择音符。Ctrl+上下键调整当前属性，Ctrl+Shift 微调音分，Ctrl+Alt 半音步进。逗号和句号切换属性。H 播报帮助。",
+  "a11y.help_short": "按 H 朗读快捷键帮助。",
   "a11y.help_full": "钢琴卷帘快捷键：左右方向键选择音符。Ctrl+Home 和 Ctrl+End 跳到首尾音符。Ctrl+上下键调整当前属性。Ctrl+Shift+上下键以 1 音分微调。Ctrl+Alt+上下键忽略调式按半音移动。Ctrl+左右键移动音符结束位置，Ctrl+Shift+左右键移动开始位置。逗号和句号切换属性。S 播报音高与音分。I 播报音符完整信息。T 播报时间轴。N 和 Shift+N 跳转到音准偏差音符。P 试听音符。Q 吸附音高。K 智能切分音符，Shift+I 与参考轨道对比。R 重置属性。F6 切换面板。"
 }

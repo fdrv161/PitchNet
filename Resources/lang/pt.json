@@ -394,7 +394,7 @@
   "a11y.split_at_pitch_jump": "Dividida no salto de altura, {pitch}",
   "a11y.chord_group": "acorde, {count} notas",
   "a11y.active": "ativa",
-  "a11y.hint_edit_modifier": "Use Ctrl+Cima ou Baixo para editar, Ctrl+Shift para cents, Ctrl+Alt para cromático",
+  "a11y.hint_edit_modifier": "Use Ctrl+Cima ou Baixo para editar. Mantenha Ctrl+Shift para ajuste fino e Ctrl+Alt para mover a altura em semitons.",
   "a11y.cmd.compare_reference": "Comparar com faixa de referência",
   "a11y.ref.none": "Nenhuma faixa de referência fixada",
   "a11y.ref.need_track_view": "Mude para a visualização de faixa para comparar com uma faixa de referência",
@@ -430,6 +430,6 @@
   "a11y.ref.interval_M7": "7ª maior",
   "a11y.ref.interval_octave": "oitava",
   "a11y.ref.ms_short": "{sign}{ms} ms",
-  "a11y.help_short": "Esquerda e Direita selecionam notas. Ctrl+Cima e Baixo ajustam a propriedade ativa, Ctrl+Shift para cents finos, Ctrl+Alt para cromático. Vírgula e Ponto alternam a propriedade. H lê a ajuda.",
+  "a11y.help_short": "Pressione H para os atalhos.",
   "a11y.help_full": "Atalhos do piano roll: Esquerda e Direita selecionam notas. Ctrl+Home e Ctrl+End vão para a primeira ou última nota. Ctrl+Cima e Baixo ajustam a propriedade ativa. Ctrl+Shift+Cima e Baixo ajustam em 1 cent. Ctrl+Alt+Cima e Baixo movem cromaticamente ignorando a escala. Ctrl+Esquerda e Direita movem o fim da nota, Ctrl+Shift+Esquerda e Direita movem o início. Vírgula e Ponto alternam a propriedade. S lê altura e cents. I lê todas as informações da nota. T lê a linha do tempo. N e Shift+N pulam para notas desafinadas. P reproduz prévia. Q ajusta a afinação. K divide a nota de forma inteligente, Shift+I compara com a faixa de referência. R redefine a propriedade. F6 alterna o painel."
 }

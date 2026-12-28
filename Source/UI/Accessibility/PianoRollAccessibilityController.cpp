@@ -855,8 +855,9 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             focusedBreathKey_ = -1;
             if (!breathNavigationMode_ && activeProperty_ == PropertyMode::Amplitude)
                 activeProperty_ = PropertyMode::Pitch;
-            announce(breathNavigationMode_ ? TR("a11y.breath_mode_on")
-                                           : TR("a11y.breath_mode_off"));
+            announce(breathNavigationMode_
+                         ? localizeModifierNames(TR("a11y.breath_mode_on"))
+                         : TR("a11y.breath_mode_off"));
             return true;
 
         case CommandIDs::a11yToggleChordMode:
