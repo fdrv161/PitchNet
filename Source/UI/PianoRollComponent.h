@@ -475,6 +475,7 @@ private:
   // Runs a Restore action, records it, and reports it via
   // onHistoryActionApplied so it is processed like undo/redo.
   void applyRestoreAction(std::unique_ptr<UndoableAction> action);
+  bool hasResettableEdits(Note &note) const;
   void showResetMenu(Note &note);
   void setHoveredNote(Note *note);
   void updateScrollBars();
