@@ -3022,6 +3022,8 @@ void MainComponent::exportFile()
                 StyledMessageBox::show(
                     safeThis.getComponent(), TR("dialog.export_failed"), error,
                     StyledMessageBox::WarningIcon);
+              } else {
+                AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis.getComponent(), TR("progress.export_complete"));
               }
             }); })
               .detach();
@@ -3148,6 +3150,8 @@ void MainComponent::exportMidiFile()
         TR("dialog.failed_write_midi") + "\n" + file.getFullPathName(),
         StyledMessageBox::WarningIcon);
   }
+  else
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("progress.export_complete"));
 #else
   fileChooser = std::make_unique<juce::FileChooser>(
       TR("dialog.export_midi"), defaultFile, "*.mid;*.midi");
@@ -3203,6 +3207,8 @@ void MainComponent::exportMidiFile()
               safeThis.getComponent(), TR("dialog.export_failed"),
               TR("dialog.failed_write_midi") + "\n" + file.getFullPathName(),
               StyledMessageBox::WarningIcon);
+        } else {
+          AccessibilityUI::ScreenReaderAnnouncer::announce(*safeThis.getComponent(), TR("progress.export_complete"));
         } });
 #endif
 }
