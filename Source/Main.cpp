@@ -181,6 +181,11 @@ public:
       LOG("Creating MainWindow...");
       mainWindow = std::make_unique<MainWindow>(getApplicationName());
       splashWindow = nullptr;
+      // Bring the main window to the foreground and focus the pitch editor
+      // once the splash window closes so keyboard and screen-reader users
+      // do not land in a dead focus state.
+      mainWindow->toFront(true);
+      mainWindow->focusInitialControl();
       LOG("MainWindow created and visible");
 
       if (fileToOpen != juce::File{})
@@ -293,6 +298,11 @@ public:
     void openFile(const juce::File &file) {
       if (mainComponent != nullptr)
         mainComponent->openFileFromPath(file);
+    }
+
+    void focusInitialControl() {
+      if (mainComponent != nullptr)
+        mainComponent->focusInitialControl();
     }
 
   private:

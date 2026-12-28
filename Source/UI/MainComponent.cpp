@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
 #include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Dialogs/QuantizePitchDialog.h"
 #include "GpuDeviceList.h"
 #include "Main/ExportHelper.h"
 #include "Main/MacMenuIconHelper.h"
@@ -2056,9 +2057,17 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
   return false;
 }
 
+void MainComponent::focusInitialControl()
+{
+  if (pianoRoll.isShowing())
+    pianoRoll.grabKeyboardFocus();
+}
+
 void MainComponent::cycleLandmarkFocus(bool reverse)
 {
   pianoRoll.flushPendingAccessibilityCommit();
+  if (pianoRollView.isAiAccessPanelOpen())
+    pianoRollView.closeAiAccessPanel();
 
   struct Landmark
   {
@@ -2074,6 +2083,8 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
     landmarks.push_back({&trackListPanel, TR("panel.tracks"), false});
   if (workspace.isPanelVisible("parameters") && parameterPanel.isShowing())
     landmarks.push_back({&parameterPanel, TR("panel.parameters"), false});
+  if (!isPluginMode() && pianoRollView.isAiAccessVisible())
+    landmarks.push_back({&pianoRollView.getAiAccessButton(), TR("ai.title"), true});
 
   auto *focused = juce::Component::getCurrentlyFocusedComponent();
   int currentIdx = -1;
@@ -4278,11 +4289,11 @@ void MainComponent::setPolyphonicAssignmentMode(bool enabled, bool reloadPlaybac
   if (enabled)
   {
     editModeBeforeAssignment = pianoRoll.getEditMode();
-    setEditMode(EditMode::Select);
+    setEditMode(EditMode::Select, false);
   }
   else if (editModeBeforeAssignment)
   {
-    setEditMode(*editModeBeforeAssignment);
+    setEditMode(*editModeBeforeAssignment, false);
     editModeBeforeAssignment.reset();
   }
   // The toolbar's Note / Cent / Level edit notes, not their detection.
@@ -4496,8 +4507,9 @@ void MainComponent::afterHistoryChange(bool requiresResynthesis)
     commandManager->commandStatusChanged();
 }
 
-void MainComponent::setEditMode(EditMode mode)
+void MainComponent::setEditMode(EditMode mode, bool announce)
 {
+  const bool changed = (pianoRoll.getEditMode() != mode);
   pianoRoll.setEditMode(mode);
   toolbar.setEditMode(mode);
 
@@ -4508,12 +4520,20 @@ void MainComponent::setEditMode(EditMode mode)
   juce::String modeLabel;
   switch (mode)
   {
-    case EditMode::Select:       modeLabel = TR("command.main_tool"); break;
-    case EditMode::Split:        modeLabel = TR("command.split_tool"); break;
-    case EditMode::PitchDrawing: modeLabel = TR("command.pitch_drawing_tool"); break;
-    case EditMode::Timing:       modeLabel = TR("command.timing_tool"); break;
+    case EditMode::Select:
+      modeLabel = TR("command.main_tool");
+      break;
+    case EditMode::Split:
+      modeLabel = TR("command.split_tool") + ". " + TR("a11y.tool_hint_split");
+      break;
+    case EditMode::PitchDrawing:
+      modeLabel = TR("command.pitch_drawing_tool") + ". " + TR("a11y.tool_hint_pitch_drawing");
+      break;
+    case EditMode::Timing:
+      modeLabel = TR("command.timing_tool") + ". " + TR("a11y.tool_hint_timing");
+      break;
   }
-  if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() && modeLabel.isNotEmpty())
+  if (announce && changed && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() && modeLabel.isNotEmpty())
     AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, modeLabel);
 }
 
@@ -5568,6 +5588,13 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID> &commands)
       CommandIDs::activateTimingTool};
 
   commands.addArray(commandArray, sizeof(commandArray) / sizeof(commandArray[0]));
+#if !JUCE_MAC
+  if (!isPluginMode())
+  {
+    commands.add(CommandIDs::openFileMenu);
+    commands.add(CommandIDs::openEditMenu);
+  }
+#endif
 
   if (accessibilityCommandsRegistered && pianoRoll.getAccessibilityController() != nullptr)
   {
@@ -5716,6 +5743,21 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::showAbout:
     result.setInfo(TR("command.about"), TR("command.about.desp"), TR("menu.view"), 0);
     break;
+
+#if !JUCE_MAC
+  case CommandIDs::openFileMenu:
+    result.setInfo(TR("menu.file"), TR("menu.file"), TR("menu.file"), juce::ApplicationCommandInfo::hiddenFromKeyEditor);
+    result.addDefaultKeypress(juce::KeyPress::F10Key, juce::ModifierKeys::noModifiers);
+    result.addDefaultKeypress('f', juce::ModifierKeys::altModifier);
+    result.setActive(!isPluginMode() && menuHandler != nullptr && !QuantizePitchDialog::isPopupOpen());
+    break;
+
+  case CommandIDs::openEditMenu:
+    result.setInfo(TR("menu.edit"), TR("menu.edit"), TR("menu.edit"), juce::ApplicationCommandInfo::hiddenFromKeyEditor);
+    result.addDefaultKeypress('e', juce::ModifierKeys::altModifier);
+    result.setActive(!isPluginMode() && menuHandler != nullptr && !QuantizePitchDialog::isPopupOpen());
+    break;
+#endif
 
   case CommandIDs::showDeltaPitch:
     result.setInfo(TR("command.show_delta_pitch"), TR("command.show_delta_pitch.desp"), TR("menu.view"), 0);
@@ -6202,6 +6244,19 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
     if (toolGroupEnabled)
       setEditMode(EditMode::Timing);
     return true;
+
+#if !JUCE_MAC
+  case CommandIDs::openFileMenu:
+  case CommandIDs::openEditMenu:
+    if (isPluginMode() || menuHandler == nullptr || QuantizePitchDialog::isPopupOpen() ||
+        pianoRollView.isAiAccessPanelOpen() ||
+        dynamic_cast<juce::TextEditor *>(juce::Component::getCurrentlyFocusedComponent()) != nullptr ||
+        (settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
+        (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
+      return false;
+    menuBar.showMenu(info.commandID == CommandIDs::openFileMenu ? 0 : 1);
+    return true;
+#endif
 
   // Accessibility commands
   case CommandIDs::a11yNextLandmark:

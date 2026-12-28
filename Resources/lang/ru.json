@@ -399,5 +399,10 @@
   "update.download_now": "Скачать сейчас",
   "update.message": "Доступна новая версия PitchNet. Скачать её?",
   "update.skip_version": "Пропустить эту версию",
-  "update.title": "Доступно обновление"
+  "update.title": "Доступно обновление",
+  "a11y.on": "Включено",
+  "a11y.off": "Выключено",
+  "a11y.tool_hint_split": "Нажмите K для разрезки, Shift+K для склейки",
+  "a11y.tool_hint_pitch_drawing": "Инструмент рисования высоты мышью",
+  "a11y.tool_hint_timing": "Alt+3 — начало ноты, Alt+5 — длительность, запятая и точка — выбор свойства"
 }

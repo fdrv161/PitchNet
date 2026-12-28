@@ -526,5 +526,10 @@
   "a11y.cmd.reset_all_edits": "Restore All Edits",
   "a11y.cmd.toggle_breath_mode": "Toggle Breath Note Navigation",
   "a11y.cmd.toggle_chord_mode": "Toggle Chord Track Navigation",
-  "a11y.cmd.select_property": "Select Property: {property}"
+  "a11y.cmd.select_property": "Select Property: {property}",
+  "a11y.on": "On",
+  "a11y.off": "Off",
+  "a11y.tool_hint_split": "Press K to split, Shift+K to merge",
+  "a11y.tool_hint_pitch_drawing": "Mouse pitch drawing tool",
+  "a11y.tool_hint_timing": "Press Alt+3 for Note Start, Alt+5 for Duration, or Comma and Period to cycle properties"
 }

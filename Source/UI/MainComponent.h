@@ -124,6 +124,10 @@ public:
   // manager). Ignored in plugin mode and for files that no longer exist.
   void openFileFromPath(const juce::File &file);
 
+  // Moves initial keyboard focus to the pitch editor when the standalone
+  // window finishes opening.
+  void focusInitialControl();
+
   // Plugin mode
   bool isPluginMode() const { return !enableAudioDeviceFlag; }
   // Settings only holds debug options in the plug-in, so release plug-ins
@@ -545,7 +549,7 @@ private:
   // Shared by undo, redo and the note Restore menu, so all three process a
   // history change identically.
   void afterHistoryChange(bool requiresResynthesis);
-  void setEditMode(EditMode mode);
+  void setEditMode(EditMode mode, bool announce = true);
   void setToolGroupEnabled(bool enabled);
   void cycleLandmarkFocus(bool reverse);
 

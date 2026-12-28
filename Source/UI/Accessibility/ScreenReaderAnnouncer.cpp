@@ -210,7 +210,7 @@ void ScreenReaderAnnouncer::announce(juce::Component& contextComponent,
     //    UIA ValueChanged event (never stealing focus from other controls or text fields).
     if (auto* handler = contextComponent.getAccessibilityHandler())
     {
-        if (handler->hasFocus(false))
+        if (handler->hasFocus(false) && handler->getValueInterface() != nullptr)
         {
             handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
             return;
@@ -220,7 +220,7 @@ void ScreenReaderAnnouncer::announce(juce::Component& contextComponent,
     juce::ignoreUnused(contextComponent);
 #endif
 
-    // 4. Fallback when unfocused on Windows (with an active client) or on macOS/Linux.
+    // 4. Fall back when there is no focused value interface or on macOS/Linux.
     juce::AccessibilityHandler::postAnnouncement(
         trimmed,
         interrupt ? juce::AccessibilityHandler::AnnouncementPriority::high
