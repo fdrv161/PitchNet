@@ -181,11 +181,17 @@ public:
       LOG("Creating MainWindow...");
       mainWindow = std::make_unique<MainWindow>(getApplicationName());
       splashWindow = nullptr;
-      // Bring the main window to the foreground and focus the pitch editor
-      // once the splash window closes so keyboard and screen-reader users
-      // do not land in a dead focus state.
       mainWindow->toFront(true);
-      mainWindow->focusInitialControl();
+      // Defer initial focus slightly so Windows activation after closing the
+      // splash window does not overwrite focus back onto the top-level window.
+      juce::Component::SafePointer<MainWindow> safeWindow(mainWindow.get());
+      juce::Timer::callAfterDelay(100, [safeWindow]() {
+        if (safeWindow == nullptr)
+          return;
+        auto *focused = juce::Component::getCurrentlyFocusedComponent();
+        if (focused == nullptr || focused == safeWindow.getComponent())
+          safeWindow->focusInitialControl();
+      });
       LOG("MainWindow created and visible");
 
       if (fileToOpen != juce::File{})
@@ -218,7 +224,9 @@ public:
                          false) // Don't add to desktop yet
     {
       LOG("MainWindow: constructor start");
+#if JUCE_MAC
       setName({});
+#endif
 
       // Ensure window is opaque - this must be set before any
       // transparency-related operations
