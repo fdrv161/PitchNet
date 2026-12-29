@@ -898,6 +898,13 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             flushPendingCommit();
             return navigateOutOfTuneNotes(-1);
 
+        case CommandIDs::a11yNextReferenceMismatch:
+            return navigateReferenceMismatch(1);
+        case CommandIDs::a11yPrevReferenceMismatch:
+            return navigateReferenceMismatch(-1);
+        case CommandIDs::a11ySplitAtReference:
+            return splitSelectedNoteAtReferenceBoundary();
+
         case CommandIDs::a11yCompareReference:
             flushPendingCommit();
             return speakReferenceComparison();
@@ -2864,24 +2871,7 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
     }
 
     const double cursor = getEffectiveCursorProjectSeconds();
-    Note* target = selected.front();
-    if (selected.size() > 1)
-    {
-        const auto hit = std::find_if(selected.begin(), selected.end(), [cursor](const Note* note)
-        {
-            return cursor >= framesToSeconds(note->getStartFrame()) &&
-                   cursor < framesToSeconds(note->getEndFrame());
-        });
-        if (hit != selected.end())
-            target = *hit;
-        else
-        {
-            const auto ordered = getOrderedVocalNotes();
-            const int focus = findFocusedVocalIndex(ordered);
-            if (focus >= 0)
-                target = ordered[static_cast<size_t>(focus)];
-        }
-    }
+    Note* target = getSplitTarget(selected, cursor);
     const int startFrame = target->getStartFrame();
     const int endFrame = target->getEndFrame();
     if (endFrame - startFrame < 2)
@@ -2929,6 +2919,30 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
         }
     }
 
+    const char* key = usedCursor ? "a11y.split_at_cursor"
+                                 : (usedPitchJump ? "a11y.split_at_pitch_jump" : "a11y.split_note_pitch");
+    return splitAndFocus(target, splitFrame, key);
+}
+
+Note* PianoRollAccessibilityController::getSplitTarget(const std::vector<Note*>& selected, double cursor) const
+{
+    if (selected.size() > 1)
+    {
+        for (auto* note : selected)
+            if (cursor >= framesToSeconds(note->getStartFrame()) && cursor < framesToSeconds(note->getEndFrame()))
+                return note;
+        const auto ordered = getOrderedVocalNotes();
+        const int focus = findFocusedVocalIndex(ordered);
+        if (focus >= 0)
+            return ordered[static_cast<size_t>(focus)];
+    }
+    return selected.front();
+}
+
+bool PianoRollAccessibilityController::splitAndFocus(Note* target, int splitFrame, const char* messageKey, int offsetMs)
+{
+    auto* proj = owner_.getProject();
+    const int refHz = proj->getPitchReferenceHz();
     if (!owner_.noteSplitter->splitNoteAtFrame(target, splitFrame))
     {
         announce(TR("a11y.could_not_split"));
@@ -2948,10 +2962,7 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
             owner_.repaint();
             const auto pitchStr = MusicalSpeechFormatter::formatPitchAndCents(
                 ordered[i]->getAdjustedMidiNote(), refHz);
-            const char* key = usedCursor ? "a11y.split_at_cursor"
-                                         : (usedPitchJump ? "a11y.split_at_pitch_jump"
-                                                          : "a11y.split_note_pitch");
-            announce(TR(key).replace("{pitch}", pitchStr));
+            announce(TR(messageKey).replace("{ms}", juce::String(offsetMs)).replace("{pitch}", pitchStr));
             return true;
         }
     }
@@ -3151,42 +3162,62 @@ void collectReferenceTracks(const PianoRollComponent& owner,
             outGroups.push_back(std::move(midiGroup));
     }
 }
-} // namespace
 
-juce::String PianoRollAccessibilityController::buildReferenceSummary(double noteStartSec,
-                                                                     double noteEndSec,
-                                                                     float noteMidi,
-                                                                     int refHz,
-                                                                     bool brief) const
+using ReferenceClusters = std::vector<std::vector<RefNoteEntry>>;
+
+ReferenceClusters clusterReferenceNotes(const RefTrackGroup& group, double noteStartSec, double noteEndSec)
 {
-    std::vector<RefTrackGroup> groups;
-    const auto placement = owner_.getProject() != nullptr
-                               ? owner_.getMidiReferencePlacement()
-                               : MidiReference::Placement{};
-    collectReferenceTracks(owner_, owner_.trackViewMode, owner_.regionPreviews,
-                           owner_.midiReferenceVisible, owner_.midiReferenceNotes,
-                           placement, refHz, groups);
-    if (groups.empty())
-        return {};
-
     const double noteDur = std::max(0.001, noteEndSec - noteStartSec);
     const double minOverlap = std::min(0.015, noteDur * 0.15);
+    std::vector<RefNoteEntry> overlapping;
+    for (const auto& n : group.notes)
+    {
+        const double ov = std::min(noteEndSec, n.endSec) - std::max(noteStartSec, n.startSec);
+        if (ov > minOverlap)
+            overlapping.push_back(n);
+    }
+    std::sort(overlapping.begin(), overlapping.end(), [](const RefNoteEntry& a, const RefNoteEntry& b)
+    {
+        if (a.startSec != b.startSec)
+            return a.startSec < b.startSec;
+        return a.midi < b.midi;
+    });
 
+    // Treat onsets within 35 ms of the first onset as a chord.
+    ReferenceClusters clusters;
+    for (const auto& n : overlapping)
+    {
+        if (clusters.empty() || n.startSec - clusters.back().front().startSec > 0.035)
+            clusters.push_back({n});
+        else
+            clusters.back().push_back(n);
+    }
+    return clusters;
+}
+
+enum class ReferenceReport { brief, detailed, mismatch };
+
+juce::String formatReferenceReport(const std::vector<RefTrackGroup>& groups, double noteStartSec,
+                                   double noteEndSec, float noteMidi, int refHz, ReferenceReport report)
+{
+    const bool brief = report == ReferenceReport::brief;
+    const bool mismatch = report == ReferenceReport::mismatch;
     juce::StringArray parts;
+    juce::String firstOverlapMismatch;
+    juce::String firstSilenceMismatch;
     for (const auto& group : groups)
     {
-        std::vector<RefNoteEntry> overlapping;
-        for (const auto& n : group.notes)
-        {
-            const double ov = std::min(noteEndSec, n.endSec) - std::max(noteStartSec, n.startSec);
-            if (ov > minOverlap)
-                overlapping.push_back(n);
-        }
+        if (mismatch && group.notes.empty())
+            continue;
 
-        if (overlapping.empty())
+        const auto clusters = clusterReferenceNotes(group, noteStartSec, noteEndSec);
+        juce::String info;
+        bool isSilence = false;
+        if (clusters.empty())
         {
             if (brief)
                 continue;
+            isSilence = true;
             // Search for the nearest reference note within 150 ms to catch early/late entries.
             const RefNoteEntry* nearest = nullptr;
             double bestDist = 0.15;
@@ -3206,7 +3237,7 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
                     isLater = false;
                 }
             }
-            juce::String info = TR("a11y.ref.silence");
+            info = TR("a11y.ref.silence");
             if (nearest != nullptr)
             {
                 const int ms = static_cast<int>(std::lround(bestDist * 1000.0));
@@ -3214,40 +3245,32 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
                                    .replace("{note}", MusicalSpeechFormatter::splitMidiToNoteAndCents(nearest->midi, refHz).noteName)
                                    .replace("{ms}", juce::String(ms));
             }
-            parts.add(TR("a11y.ref.prefix").replace("{name}", group.name).replace("{info}", info));
-            continue;
         }
-
-        std::sort(overlapping.begin(), overlapping.end(),
-                  [](const RefNoteEntry& a, const RefNoteEntry& b)
-                  {
-                      if (a.startSec != b.startSec)
-                          return a.startSec < b.startSec;
-                      return a.midi < b.midi;
-                  });
-
-        // Group notes starting within 35 ms into simultaneous clusters (chords) so
-        // polyphonic reference chords are distinguished from consecutive syllables.
-        std::vector<std::vector<RefNoteEntry>> clusters;
-        for (const auto& n : overlapping)
-        {
-            if (clusters.empty() || (n.startSec - clusters.back().front().startSec) > 0.035)
-                clusters.push_back({n});
-            else
-                clusters.back().push_back(n);
-        }
-
-        juce::String info;
-        if (clusters.size() == 1 && clusters[0].size() == 1)
+        else if (clusters.size() == 1 && clusters[0].size() == 1)
         {
             // Cases 1 and 3: 1-to-1 match or part of a longer reference note.
             const auto& ref = clusters[0][0];
             const juce::String refPitch = MusicalSpeechFormatter::splitMidiToNoteAndCents(ref.midi, refHz).noteName;
             const juce::String interval = formatIntervalLabel(noteMidi - ref.midi);
-            const int startDiffMs = static_cast<int>(std::lround((noteStartSec - ref.startSec) * 1000.0));
-            const int endDiffMs = static_cast<int>(std::lround((noteEndSec - ref.endSec) * 1000.0));
+            const double startDiffSec = noteStartSec - ref.startSec;
+            const double endDiffSec = noteEndSec - ref.endSec;
+            const int startDiffMs = static_cast<int>(std::lround(startDiffSec * 1000.0));
+            const int endDiffMs = static_cast<int>(std::lround(endDiffSec * 1000.0));
 
-            if (brief)
+            if (mismatch)
+            {
+                juce::StringArray differences;
+                if (std::abs(noteMidi - ref.midi) > 0.35f + 1.0e-4f)
+                    differences.add(refPitch + ", " + interval);
+                if (std::abs(startDiffSec) > 0.030)
+                    differences.add(formatEdgeDeltaDetailed(startDiffMs, true));
+                if (std::abs(endDiffSec) > 0.050)
+                    differences.add(formatEdgeDeltaDetailed(endDiffMs, false));
+                if (differences.isEmpty())
+                    return {}; // Matched this active reference track cleanly.
+                info = differences.joinIntoString(", ");
+            }
+            else if (brief)
             {
                 info = refPitch + " " + interval + ", " + formatEdgeDeltaShort(startDiffMs);
             }
@@ -3285,6 +3308,8 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
                     nearest = &n;
                 }
             }
+            if (mismatch && bestDiff <= 0.35f + 1.0e-4f)
+                return {}; // Matched this reference chord cleanly.
             const juce::String chordStr = names.joinIntoString(", ");
             const juce::String nearestName = MusicalSpeechFormatter::splitMidiToNoteAndCents(nearest->midi, refHz).noteName;
             if (bestDiff < 0.35f)
@@ -3316,6 +3341,13 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
             }
             else
             {
+                info = TR("a11y.ref.multi_notes")
+                           .replace("{count}", juce::String(clusters.size()))
+                           .replace("{notes}", noteNames.joinIntoString(", "))
+                           .replace("{ms}", juce::String(firstSplitMs));
+            }
+            if (report == ReferenceReport::detailed)
+            {
                 const int startDiffMs = static_cast<int>(
                     std::lround((noteStartSec - clusters.front().front().startSec) * 1000.0));
                 double lastEndSec = clusters.back().front().endSec;
@@ -3323,19 +3355,267 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
                     lastEndSec = std::max(lastEndSec, n.endSec);
                 const int endDiffMs = static_cast<int>(
                     std::lround((noteEndSec - lastEndSec) * 1000.0));
-                info = TR("a11y.ref.multi_notes")
-                           .replace("{count}", juce::String(clusters.size()))
-                           .replace("{notes}", noteNames.joinIntoString(", "))
-                           .replace("{ms}", juce::String(firstSplitMs)) +
-                       ", " + formatEdgeDeltaDetailed(startDiffMs, true) +
-                       ", " + formatEdgeDeltaDetailed(endDiffMs, false);
+                info += ", " + formatEdgeDeltaDetailed(startDiffMs, true) +
+                        ", " + formatEdgeDeltaDetailed(endDiffMs, false);
             }
         }
 
-        parts.add(TR("a11y.ref.prefix").replace("{name}", group.name).replace("{info}", info));
+        if (!mismatch || groups.size() > 1)
+            info = TR("a11y.ref.prefix").replace("{name}", group.name).replace("{info}", info);
+        if (mismatch)
+        {
+            if (isSilence)
+            {
+                if (firstSilenceMismatch.isEmpty())
+                    firstSilenceMismatch = info;
+            }
+            else if (firstOverlapMismatch.isEmpty())
+            {
+                firstOverlapMismatch = info;
+            }
+            continue;
+        }
+        parts.add(info);
     }
 
+    if (mismatch)
+        return firstOverlapMismatch.isNotEmpty() ? firstOverlapMismatch : firstSilenceMismatch;
+
     return parts.joinIntoString("; ");
+}
+} // namespace
+
+juce::String PianoRollAccessibilityController::buildReferenceSummary(double noteStartSec,
+                                                                     double noteEndSec,
+                                                                     float noteMidi,
+                                                                     int refHz,
+                                                                     bool brief) const
+{
+    std::vector<RefTrackGroup> groups;
+    const auto placement = owner_.getProject() != nullptr
+                               ? owner_.getMidiReferencePlacement()
+                               : MidiReference::Placement{};
+    collectReferenceTracks(owner_, owner_.trackViewMode, owner_.regionPreviews,
+                           owner_.midiReferenceVisible, owner_.midiReferenceNotes,
+                           placement, refHz, groups);
+    return formatReferenceReport(groups, noteStartSec, noteEndSec, noteMidi, refHz,
+                                 brief ? ReferenceReport::brief : ReferenceReport::detailed);
+}
+
+bool PianoRollAccessibilityController::navigateReferenceMismatch(int direction)
+{
+    flushPendingCommit();
+    breathNavigationMode_ = false;
+    focusedBreathKey_ = -1;
+    chordNavigationMode_ = false;
+    focusedChordIndex_ = -1;
+    auto* proj = owner_.getProject();
+    if (proj == nullptr)
+    {
+        announce(TR("a11y.no_audio"));
+        return true;
+    }
+
+    const int refHz = proj->getPitchReferenceHz();
+    std::vector<RefTrackGroup> groups;
+    collectReferenceTracks(owner_, owner_.trackViewMode, owner_.regionPreviews,
+                           owner_.midiReferenceVisible, owner_.midiReferenceNotes,
+                           owner_.getMidiReferencePlacement(), refHz, groups);
+    if (groups.empty())
+    {
+        announce(TR(owner_.trackViewMode ? "a11y.ref.none" : "a11y.ref.need_track_view"));
+        return true;
+    }
+
+    const int step = direction >= 0 ? 1 : -1;
+    const double cursor = owner_.getCursorTime();
+    auto search = [&](int total, int focus, auto noteAt, auto selectNote)
+    {
+        if (total == 0)
+        {
+            announce(TR("a11y.no_notes"));
+            return;
+        }
+        const bool hasFocus = focus >= 0 && focus < total;
+        int idx = hasFocus ? focus + step : (step > 0 ? 0 : total - 1);
+        bool wrapped = false;
+        if (!hasFocus)
+        {
+            bool foundStart = false;
+            for (int i = idx; i >= 0 && i < total; i += step)
+            {
+                if ((noteAt(i).startSec - cursor) * step >= -1.0e-3)
+                {
+                    idx = i;
+                    foundStart = true;
+                    break;
+                }
+            }
+            if (!foundStart)
+                wrapped = true;
+        }
+        // Check all total notes so that if the currently focused note is the only
+        // remaining mismatch, we wrap back to it instead of falsely reporting all matched.
+        for (int checked = 0; checked < total; ++checked, idx += step)
+        {
+            if (idx >= total || idx < 0)
+            {
+                idx = step > 0 ? 0 : total - 1;
+                wrapped = true;
+            }
+            const auto note = noteAt(idx);
+            if (note.muted)
+                continue;
+            const auto reason = formatReferenceReport(groups, note.startSec, note.endSec, note.midi,
+                                                       refHz, ReferenceReport::mismatch);
+            if (reason.isEmpty())
+                continue;
+            selectNote(idx);
+            juce::String msg;
+            if (wrapped)
+                msg = TR(step > 0 ? "a11y.wrapped_from_start" : "a11y.wrapped_from_end") + ": ";
+            msg += TR("a11y.note_of").replace("{index}", juce::String(idx + 1))
+                                     .replace("{total}", juce::String(total));
+            announce(msg + ", " + MusicalSpeechFormatter::formatPitchAndCents(note.midi, refHz) + ", " + reason);
+            return;
+        }
+        announce(TR("a11y.ref.no_mismatches"));
+    };
+
+    struct Candidate { double startSec, endSec; float midi; bool muted; };
+    if (owner_.isPolyphonicActive())
+    {
+        auto& layer = owner_.getPolyphonicLayer();
+        const auto ordered = layer.getOrderedNotesForNavigation();
+        const auto& sel = layer.getSelection();
+        int curIdx = -1;
+        if (polyFocusOrderIndex_ >= 0 && polyFocusOrderIndex_ < static_cast<int>(ordered.size()) &&
+            sel.count(ordered[static_cast<size_t>(polyFocusOrderIndex_)].key) != 0)
+        {
+            curIdx = polyFocusOrderIndex_;
+        }
+        else
+        {
+            for (int i = 0; i < static_cast<int>(ordered.size()); ++i)
+            {
+                if (sel.count(ordered[static_cast<size_t>(i)].key) != 0)
+                {
+                    curIdx = i;
+                    break;
+                }
+            }
+        }
+        search(static_cast<int>(ordered.size()), curIdx, [&](int i)
+        {
+            const auto& n = ordered[static_cast<size_t>(i)];
+            return Candidate{n.startSeconds, n.endSeconds, n.midi, n.muted};
+        }, [&](int i)
+        {
+            const auto& n = ordered[static_cast<size_t>(i)];
+            polyAnchorOrderIndex_ = polyFocusOrderIndex_ = i;
+            layer.select(n.key, false);
+            ensureNoteVisibleInViewport(n.startSeconds, n.endSeconds, n.midi);
+            owner_.repaint();
+            if (autoPreviewOnNavigate_)
+            {
+                const int sf = std::max(0, secondsToFrames(static_cast<float>(n.startSeconds)));
+                const int ef = std::max(sf + 1, secondsToFrames(static_cast<float>(n.endSeconds)));
+                playSingleNoteAutoPreview(sf, ef);
+            }
+        });
+    }
+    else
+    {
+        const auto ordered = getOrderedVocalNotes();
+        search(static_cast<int>(ordered.size()), findFocusedVocalIndex(ordered), [&](int i)
+        {
+            const auto* n = ordered[static_cast<size_t>(i)];
+            return Candidate{framesToSeconds(n->getStartFrame()), framesToSeconds(n->getEndFrame()),
+                             n->getAdjustedMidiNote(), false};
+        }, [&](int i)
+        {
+            auto* n = ordered[static_cast<size_t>(i)];
+            proj->deselectAllNotes();
+            vocalAnchorIndex_ = vocalFocusIndex_ = i;
+            n->setSelected(true);
+            ensureNoteVisibleInViewport(framesToSeconds(n->getStartFrame()), framesToSeconds(n->getEndFrame()),
+                                        n->getAdjustedMidiNote());
+            owner_.updatePitchToolHandlesFromSelection();
+            owner_.updatePreviewButtonBounds();
+            if (owner_.onNoteSelected)
+                owner_.onNoteSelected(n);
+            owner_.repaint();
+            if (autoPreviewOnNavigate_)
+                playSingleNoteAutoPreview(n->getStartFrame(), n->getEndFrame());
+        });
+    }
+    return true;
+}
+
+bool PianoRollAccessibilityController::splitSelectedNoteAtReferenceBoundary()
+{
+    flushPendingCommit();
+    breathNavigationMode_ = false;
+    focusedBreathKey_ = -1;
+    chordNavigationMode_ = false;
+    focusedChordIndex_ = -1;
+    auto* proj = owner_.getProject();
+    if (proj == nullptr)
+    {
+        announce(TR("a11y.no_audio"));
+        return true;
+    }
+    if (owner_.isPolyphonicActive() || owner_.noteSplitter == nullptr)
+        return false;
+    const auto selected = proj->getSelectedNotes();
+    if (selected.empty())
+    {
+        announce(TR("param.no_selection"));
+        return true;
+    }
+    // Split by reference syllable ignores playhead position, so always target the
+    // focused note rather than whatever selected note happens to sit under the cursor.
+    Note* target = selected.front();
+    if (selected.size() > 1)
+    {
+        const auto ordered = getOrderedVocalNotes();
+        const int focus = findFocusedVocalIndex(ordered);
+        if (focus >= 0)
+            target = ordered[static_cast<size_t>(focus)];
+    }
+    const int startFrame = target->getStartFrame();
+    const int endFrame = target->getEndFrame();
+    if (endFrame - startFrame < 2)
+    {
+        announce(TR("a11y.note_too_short_split"));
+        return true;
+    }
+    std::vector<RefTrackGroup> groups;
+    collectReferenceTracks(owner_, owner_.trackViewMode, owner_.regionPreviews,
+                           owner_.midiReferenceVisible, owner_.midiReferenceNotes,
+                           owner_.getMidiReferencePlacement(), proj->getPitchReferenceHz(), groups);
+    if (groups.empty())
+    {
+        announce(TR(owner_.trackViewMode ? "a11y.ref.none" : "a11y.ref.need_track_view"));
+        return true;
+    }
+    const double noteStartSec = framesToSeconds(startFrame);
+    for (const auto& group : groups)
+    {
+        const auto clusters = clusterReferenceNotes(group, noteStartSec, framesToSeconds(endFrame));
+        for (size_t c = 1; c < clusters.size(); ++c)
+        {
+            const double splitSec = clusters[c].front().startSec;
+            const int candidateFrame = secondsToFrames(static_cast<float>(splitSec));
+            if (candidateFrame > startFrame + 1 && candidateFrame < endFrame - 1)
+            {
+                const int offsetMs = std::max(0, static_cast<int>(std::lround((splitSec - noteStartSec) * 1000.0)));
+                return splitAndFocus(target, candidateFrame, "a11y.split_at_reference", offsetMs);
+            }
+        }
+    }
+    announce(TR("a11y.ref.no_split_boundary"));
+    return true;
 }
 
 juce::String PianoRollAccessibilityController::buildReferenceEdgeHint(double noteStartSec,

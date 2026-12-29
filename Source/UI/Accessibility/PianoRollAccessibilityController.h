@@ -89,6 +89,10 @@ private:
     bool navigateNotes(int direction, bool extendSelection);
     bool navigateFirstOrLast(bool toLast);
     bool navigateOutOfTuneNotes(int direction);
+    bool navigateReferenceMismatch(int direction);
+    bool splitSelectedNoteAtReferenceBoundary();
+    Note* getSplitTarget(const std::vector<Note*>& selected, double cursor) const;
+    bool splitAndFocus(Note* target, int splitFrame, const char* messageKey, int offsetMs = 0);
     bool navigatePolyphonicChordGroup(int direction);
     bool stepPlayhead(int direction, bool fullBar);
     bool movePlayheadToSelectedNote();

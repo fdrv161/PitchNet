@@ -5755,6 +5755,9 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID> &commands)
         CommandIDs::a11yNextOutOfTuneNote,
         CommandIDs::a11yPrevOutOfTuneNote,
         CommandIDs::a11yCompareReference,
+        CommandIDs::a11yNextReferenceMismatch,
+        CommandIDs::a11yPrevReferenceMismatch,
+        CommandIDs::a11ySplitAtReference,
         CommandIDs::a11yNextChordGroup,
         CommandIDs::a11yPrevChordGroup};
     commands.addArray(a11yCommands, sizeof(a11yCommands) / sizeof(a11yCommands[0]));
@@ -5991,6 +5994,9 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::a11yCompareReference:
   case CommandIDs::a11yNextChordGroup:
   case CommandIDs::a11yPrevChordGroup:
+  case CommandIDs::a11yNextReferenceMismatch:
+  case CommandIDs::a11yPrevReferenceMismatch:
+  case CommandIDs::a11ySplitAtReference:
   {
     const auto a11yCat = TR("category.accessibility");
     const bool overlayOpen =
@@ -6197,6 +6203,21 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
         result.setInfo(TR("a11y.cmd.prev_out_of_tune"), TR("a11y.cmd.prev_out_of_tune"), a11yCat, 0);
         result.addDefaultKeypress('n', juce::ModifierKeys::shiftModifier);
         result.setActive(a11yActive && project != nullptr);
+        break;
+      case CommandIDs::a11yNextReferenceMismatch:
+        result.setInfo(TR("a11y.cmd.next_ref_mismatch"), TR("a11y.cmd.next_ref_mismatch"), a11yCat, 0);
+        result.addDefaultKeypress('m', juce::ModifierKeys::noModifiers);
+        result.setActive(a11yActive && project != nullptr);
+        break;
+      case CommandIDs::a11yPrevReferenceMismatch:
+        result.setInfo(TR("a11y.cmd.prev_ref_mismatch"), TR("a11y.cmd.prev_ref_mismatch"), a11yCat, 0);
+        result.addDefaultKeypress('m', juce::ModifierKeys::shiftModifier);
+        result.setActive(a11yActive && project != nullptr);
+        break;
+      case CommandIDs::a11ySplitAtReference:
+        result.setInfo(TR("a11y.cmd.split_at_reference"), TR("a11y.cmd.split_at_reference"), a11yCat, 0);
+        result.addDefaultKeypress('k', juce::ModifierKeys::altModifier);
+        result.setActive(a11yActive && project != nullptr && !pianoRoll.isPolyphonicActive());
         break;
       case CommandIDs::a11yCompareReference:
         result.setInfo(TR("a11y.cmd.compare_reference"), TR("a11y.cmd.compare_reference"), a11yCat, 0);
@@ -6458,6 +6479,9 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
   case CommandIDs::a11yCompareReference:
   case CommandIDs::a11yNextChordGroup:
   case CommandIDs::a11yPrevChordGroup:
+  case CommandIDs::a11yNextReferenceMismatch:
+  case CommandIDs::a11yPrevReferenceMismatch:
+  case CommandIDs::a11ySplitAtReference:
     if (auto *a11y = pianoRoll.getAccessibilityController();
         a11y != nullptr && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     {
