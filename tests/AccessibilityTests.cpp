@@ -391,6 +391,104 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
 }
 
+static void testReferenceMismatchNavigationAndSplit()
+{
+  Project project;
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().f0.assign(140, 440.0f);
+  project.getAudioData().basePitch.assign(140, 69.0f);
+  project.getAudioData().deltaPitch.assign(140, 0.0f);
+  project.addNote(Note(5, 25, 60.0f));
+  project.addNote(Note(30, 50, 62.0f));
+  project.addNote(Note(55, 85, 64.0f));
+  project.addNote(Note(95, 115, 65.0f));
+
+  PitchUndoManager history;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+  roll.setTrackViewMode(false);
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+
+  const double secondSyllableStartSec = framesToSeconds(70.25f);
+  auto previews = std::make_shared<std::vector<MainViewRegionPreview>>();
+  MainViewRegionPreview pinned;
+  pinned.key = "lead";
+  pinned.name = "Lead";
+  pinned.pinned = true;
+  pinned.notes.push_back({framesToSeconds(5), framesToSeconds(25), 60.0f});
+  pinned.notes.push_back({framesToSeconds(30) + 0.04, framesToSeconds(50), 62.0f});
+  pinned.notes.push_back({framesToSeconds(55), secondSyllableStartSec, 64.0f});
+  pinned.notes.push_back({secondSyllableStartSec, framesToSeconds(85), 65.0f});
+  previews->push_back(pinned);
+  roll.setTrackViewMode(true);
+  roll.setRegionPreviews(previews);
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+  for (int index : {1, 2, 3, 1})
+  {
+    CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+    CHECK(project.getSelectedNotes().size() == 1);
+    CHECK(project.getNotes()[static_cast<size_t>(index)].isSelected());
+  }
+  for (int index : {3, 2, 1})
+  {
+    CHECK(controller->executeCommand(CommandIDs::a11yPrevReferenceMismatch));
+    CHECK(project.getSelectedNotes().size() == 1);
+    CHECK(project.getNotes()[static_cast<size_t>(index)].isSelected());
+  }
+
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getNotes()[2].isSelected());
+  CHECK(project.getNotes().size() == 4);
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
+  CHECK(project.getNotes().size() == 5);
+  const int splitFrame = secondsToFrames(static_cast<float>(secondSyllableStartSec));
+  CHECK(splitFrame == 70);
+  CHECK(project.getSelectedNotes().size() == 1);
+  CHECK(project.getSelectedNotes().front()->getStartFrame() == splitFrame);
+
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
+  CHECK(project.getNotes().size() == 5);
+
+  // Single remaining mismatch (note 1) must wrap back onto itself rather than
+  // falsely claiming all notes match.
+  pinned.notes.clear();
+  for (size_t i = 0; i < project.getNotes().size(); ++i)
+  {
+    const auto& note = project.getNotes()[i];
+    const double shift = (i == 1) ? 0.04 : 0.0;
+    pinned.notes.push_back({framesToSeconds(note.getStartFrame()) + shift,
+                            framesToSeconds(note.getEndFrame()),
+                            note.getAdjustedMidiNote()});
+  }
+  auto singleMismatch = std::make_shared<std::vector<MainViewRegionPreview>>();
+  singleMismatch->push_back(pinned);
+  roll.setRegionPreviews(singleMismatch);
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getNotes()[1].isSelected());
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getNotes()[1].isSelected());
+
+  pinned.notes.clear();
+  for (const auto& note : project.getNotes())
+    pinned.notes.push_back({framesToSeconds(note.getStartFrame()), framesToSeconds(note.getEndFrame()),
+                            note.getAdjustedMidiNote()});
+  auto matching = std::make_shared<std::vector<MainViewRegionPreview>>();
+  matching->push_back(std::move(pinned));
+  roll.setRegionPreviews(matching);
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getSelectedNotes().size() == 1);
+  CHECK(project.getNotes()[0].isSelected());
+}
+
 static void testSplitSelectionTarget()
 {
   for (bool inside : {false, true})
@@ -457,6 +555,7 @@ int main()
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
   testEdgesChromaticOutOfTuneAndCursorSplit();
+  testReferenceMismatchNavigationAndSplit();
   testSplitSelectionTarget();
   testRightBracketStepsPlayhead();
   std::cout << "AccessibilityTests: ALL PASSED\n";
