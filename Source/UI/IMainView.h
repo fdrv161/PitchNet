@@ -6,6 +6,7 @@
 #include "../Audio/Polyphonic/PolyChords.h"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class Project;
@@ -14,6 +15,11 @@ class Vocoder;
 class RealtimePitchProcessor;
 class EditorController;
 class PitchUndoManager;
+
+struct AccessibilityHostCursorProvider {
+  std::function<void()> poll;
+  std::function<std::optional<double>()> getHostCursorSeconds;
+};
 
 struct MainViewViewportState
 {
@@ -184,6 +190,7 @@ public:
    * False in non-ARA plugin mode: play / stop / cycle controls and cycle-range
    * editing are disabled, leaving capture as the only transport action.
    */
+  virtual void setAccessibilityHostCursorProvider(AccessibilityHostCursorProvider) {}
   virtual void setHostTransportControlAvailable(bool available) = 0;
   virtual void updateRecordArmState(bool armed) = 0;
   virtual void beginLiveRecording(double sampleRate,

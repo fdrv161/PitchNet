@@ -468,6 +468,15 @@ bool PitchNetAudioProcessor::isBusesLayoutSupported(
 // Mode Detection
 // ============================================================================
 
+bool PitchNetAudioProcessor::hasReaperHostCursor() const noexcept {
+  return reaperHostBridge.isAvailable();
+}
+
+std::optional<ReaperCursorTracker::TransportSnapshot>
+PitchNetAudioProcessor::queryReaperTransport() const noexcept {
+  return reaperHostBridge.queryTransport();
+}
+
 bool PitchNetAudioProcessor::isARAModeActive() const {
 #if JucePlugin_Enable_ARA
   if (auto *editor = getActiveEditor()) {

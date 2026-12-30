@@ -9,6 +9,7 @@
 #include "CanvasRenderQueue.h"
 #include "HostCompatibility.h"
 #include "NonAraCaptureController.h"
+#include "ReaperHostBridge.h"
 #include <atomic>
 #include <functional>
 #include <optional>
@@ -87,6 +88,10 @@ public:
 
   void getStateInformation(juce::MemoryBlock &destData) override;
   void setStateInformation(const void *data, int sizeInBytes) override;
+
+  juce::VST3ClientExtensions* getVST3ClientExtensions() override { return &reaperHostBridge; }
+  bool hasReaperHostCursor() const noexcept;
+  std::optional<ReaperCursorTracker::TransportSnapshot> queryReaperTransport() const noexcept;
 
   // Mode detection
   bool isARAModeActive() const;
@@ -331,6 +336,7 @@ public:
   static constexpr const char *PARAM_FORMANT_SHIFT = "formantShift";
 
 private:
+  ReaperHostBridge reaperHostBridge;
   void handleAsyncUpdate() override;
 
   struct HostUiSyncState {

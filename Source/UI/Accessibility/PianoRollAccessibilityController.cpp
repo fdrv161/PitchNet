@@ -26,6 +26,7 @@ namespace AccessibilityUI
 namespace
 {
 using PropertyMode = PianoRollAccessibilityController::PropertyMode;
+constexpr double kRangeEps = 1.0e-4;
 
 void validateProperty(PropertyMode& active, const std::vector<PropertyMode>& available)
 {
@@ -141,6 +142,8 @@ PianoRollAccessibilityController::createAccessibilityHandler()
 
 void PianoRollAccessibilityController::announce(const juce::String& message, bool interrupt) const
 {
+    if (onAnnouncement)
+        onAnnouncement(message);
     ScreenReaderAnnouncer::announce(owner_, message, interrupt);
 }
 
@@ -844,9 +847,16 @@ juce::String PianoRollAccessibilityController::editLoop(juce::CommandID commandI
 
     const auto current = project->getLoopRange();
     juce::String message;
+    double pos = 0.0;
+    if (commandID == CommandIDs::a11ySetLoopStart || commandID == CommandIDs::a11ySetLoopEnd)
+    {
+        const auto resolved = resolveEffectiveCursor();
+        if (resolved.status == CursorResolution::OutsideActiveRegion)
+            return TR("a11y.cursor_outside_clip");
+        pos = std::clamp(resolved.projectSeconds, minBound, maxBound);
+    }
     if (commandID == CommandIDs::a11ySetLoopStart)
     {
-        const double pos = std::clamp(getEffectiveCursorProjectSeconds(), minBound, maxBound);
         if (pos >= maxBound - kMinLoopSpanSeconds)
             return TR("a11y.loop_start_at_end");
         const double end = current.endSeconds > pos + kMinLoopSpanSeconds && current.endSeconds <= maxBound
@@ -856,7 +866,6 @@ juce::String PianoRollAccessibilityController::editLoop(juce::CommandID commandI
     }
     else if (commandID == CommandIDs::a11ySetLoopEnd)
     {
-        const double pos = std::clamp(getEffectiveCursorProjectSeconds(), minBound, maxBound);
         if (pos <= minBound + kMinLoopSpanSeconds)
             return TR("a11y.loop_end_at_start");
         const double start = current.endSeconds > current.startSeconds &&
@@ -1816,9 +1825,37 @@ bool PianoRollAccessibilityController::movePlayheadToSelectedNote()
     return true;
 }
 
+bool PianoRollAccessibilityController::isProjectTimeInActiveRegion(const Project& project, double seconds) const
+{
+    const auto& ranges = project.getAudioData().playbackRegionRanges;
+    if (!ranges.empty())
+        return std::any_of(ranges.begin(), ranges.end(), [seconds](const auto& span) {
+            return span.second > span.first && seconds >= span.first - kRangeEps && seconds <= span.second + kRangeEps;
+        });
+
+    const double duration = project.getAudioData().getDuration();
+    return duration > 0.0 && seconds >= -kRangeEps && seconds <= duration + kRangeEps;
+}
+
+PianoRollAccessibilityController::ResolvedCursor PianoRollAccessibilityController::resolveEffectiveCursor() const
+{
+    if (onQueryHostCursorSeconds)
+    {
+        const auto hostSec = onQueryHostCursorSeconds();
+        if (hostSec && std::isfinite(*hostSec))
+        {
+            const double projectSec = owner_.timelineToProject(*hostSec);
+            if (auto* proj = owner_.getProject(); proj && isProjectTimeInActiveRegion(*proj, projectSec))
+                return {CursorResolution::ValidHost, projectSec};
+            return {CursorResolution::OutsideActiveRegion, projectSec};
+        }
+    }
+    return {CursorResolution::Local, owner_.getCursorTime()};
+}
+
 double PianoRollAccessibilityController::getEffectiveCursorProjectSeconds() const
 {
-    return owner_.getCursorTime();
+    return resolveEffectiveCursor().projectSeconds;
 }
 
 bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
@@ -2192,24 +2229,33 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
     if (proj == nullptr)
         return false;
 
-    const double cursor = getEffectiveCursorProjectSeconds();
+    const auto resolved = resolveEffectiveCursor();
+    if (resolved.status == CursorResolution::OutsideActiveRegion)
+    {
+        announce(TR("a11y.cursor_outside_clip"));
+        return true;
+    }
+    const double cursor = resolved.projectSeconds;
+    const auto& ranges = proj->getAudioData().playbackRegionRanges;
+    const auto isCandidate = [&](double start, double end) {
+        return resolved.status != CursorResolution::ValidHost || ranges.empty() ||
+               std::any_of(ranges.begin(), ranges.end(), [=](const auto& span) {
+                   return span.second > span.first && end > span.first + kRangeEps && start < span.second - kRangeEps;
+               });
+    };
     const int refHz = proj->getPitchReferenceHz();
 
     if (owner_.isPolyphonicActive())
     {
         auto& layer = owner_.getPolyphonicLayer();
         const auto ordered = layer.getOrderedNotesForNavigation();
-        if (ordered.empty())
-        {
-            announce(TR("a11y.no_notes"));
-            return true;
-        }
-
-        int bestIdx = 0;
+        int bestIdx = -1;
         double bestDist = std::numeric_limits<double>::max();
         for (size_t i = 0; i < ordered.size(); ++i)
         {
             const auto& info = ordered[i];
+            if (!isCandidate(info.startSeconds, info.endSeconds))
+                continue;
             const double dist = (cursor >= info.startSeconds && cursor <= info.endSeconds)
                                     ? 0.0
                                     : std::min(std::abs(cursor - info.startSeconds),
@@ -2221,6 +2267,11 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
             }
         }
 
+        if (bestIdx < 0)
+        {
+            announce(TR("a11y.no_notes"));
+            return true;
+        }
         polyAnchorOrderIndex_ = bestIdx;
         polyFocusOrderIndex_ = bestIdx;
         layer.select(ordered[static_cast<size_t>(bestIdx)].key, false);
@@ -2234,18 +2285,14 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
     }
 
     const auto ordered = getOrderedVocalNotes();
-    if (ordered.empty())
-    {
-        announce(TR("a11y.no_notes"));
-        return true;
-    }
-
-    int bestIdx = 0;
+    int bestIdx = -1;
     double bestDist = std::numeric_limits<double>::max();
     for (size_t i = 0; i < ordered.size(); ++i)
     {
         const double s = framesToSeconds(ordered[i]->getStartFrame());
         const double e = framesToSeconds(ordered[i]->getEndFrame());
+        if (!isCandidate(s, e))
+            continue;
         const double dist = (cursor >= s && cursor <= e)
                                 ? 0.0
                                 : std::min(std::abs(cursor - s), std::abs(cursor - e));
@@ -2256,6 +2303,11 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
         }
     }
 
+    if (bestIdx < 0)
+    {
+        announce(TR("a11y.no_notes"));
+        return true;
+    }
     proj->deselectAllNotes();
     vocalAnchorIndex_ = bestIdx;
     vocalFocusIndex_ = bestIdx;
@@ -3074,7 +3126,13 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
         return true;
     }
 
-    const double cursor = getEffectiveCursorProjectSeconds();
+    const auto resolved = resolveEffectiveCursor();
+    if (resolved.status == CursorResolution::OutsideActiveRegion)
+    {
+        announce(TR("a11y.cursor_outside_clip"));
+        return true;
+    }
+    const double cursor = resolved.projectSeconds;
     Note* target = getSplitTarget(selected, cursor);
     const int startFrame = target->getStartFrame();
     const int endFrame = target->getEndFrame();
@@ -4230,8 +4288,11 @@ void PianoRollAccessibilityController::speakFullNoteInspector() const
 void PianoRollAccessibilityController::speakTimelineStatus() const
 {
     auto* proj = owner_.getProject();
+    const auto resolved = resolveEffectiveCursor();
     juce::String msg = TR("a11y.timeline_playhead")
-                           .replace("{time}", formatProjectSeconds(owner_.getCursorTime()));
+                           .replace("{time}", formatProjectSeconds(resolved.projectSeconds));
+    if (resolved.status == CursorResolution::OutsideActiveRegion)
+        msg += ", " + TR("a11y.cursor_outside_clip");
     msg += ", " + juce::String(owner_.timelineTempoBpm, 1) + " BPM, " +
            juce::String(owner_.timelineBeatNumerator) + "/" +
            juce::String(owner_.timelineBeatDenominator);

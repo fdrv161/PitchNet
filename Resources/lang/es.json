@@ -421,6 +421,7 @@
   "a11y.no_project": "Sin proyecto",
   "a11y.no_audio": "No hay audio cargado",
   "a11y.no_notes": "No se detectaron notas",
+  "a11y.cursor_outside_clip": "Cursor fuera del clip activo",
   "a11y.poly_mode": "Modo polifónico",
   "a11y.poly_mode_empty": "Modo polifónico, 0 notas",
   "a11y.poly_mode_none_selected": "Modo polifónico, {count} notas, ninguna seleccionada",

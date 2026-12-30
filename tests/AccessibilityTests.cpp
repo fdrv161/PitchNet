@@ -1,3 +1,4 @@
+#include "../Source/Plugin/ReaperCursorTracker.h"
 #include "../Source/UI/Accessibility/AraClipStep.h"
 #include "../Source/UI/Accessibility/MusicalSpeechFormatter.h"
 #include "../Source/UI/Accessibility/PianoRollAccessibilityController.h"
@@ -8,6 +9,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 using AccessibilityUI::MusicalSpeechFormatter;
 using AccessibilityUI::PianoRollAccessibilityController;
@@ -60,11 +62,16 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
   CHECK(TR("a11y.ref.split_vocal_only") ==
         "Splitting at reference boundary is only available in vocal mode");
+  const juce::String outsideKey = "a11y.cursor_outside_clip";
+  const auto outsideEn = TR(outsideKey);
+  CHECK(outsideEn.isNotEmpty() && outsideEn != outsideKey);
 
   Localization::getInstance().setLanguage("es");
   CHECK(TR("a11y.toolbar") == "Barra de herramientas");
   CHECK(TR("a11y.ara_clip_prefix") == "Clip");
   CHECK(TR("a11y.horizontal_zoom") == "Zoom horizontal");
+  const auto outsideEs = TR(outsideKey);
+  CHECK(outsideEs.isNotEmpty() && outsideEs != outsideKey && outsideEs != outsideEn);
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
   CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
   CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
@@ -75,6 +82,8 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
   CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
   CHECK(TR("a11y.cmd.next_ara_clip") != "a11y.cmd.next_ara_clip");
+  const auto outsideRu = TR(outsideKey);
+  CHECK(outsideRu.isNotEmpty() && outsideRu != outsideKey && outsideRu != outsideEn);
 
   Localization::getInstance().setLanguage("en");
 }
@@ -282,6 +291,25 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(controller != nullptr);
     CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
     auto& layer = roll.getPolyphonicLayer();
+
+    const auto first = layer.getNoteInfo(0);
+    const auto second = layer.getNoteInfo(1);
+    CHECK(first && second);
+    const double gap = first->endSeconds + 0.001;
+    CHECK(gap < second->startSeconds);
+    project.getAudioData().playbackRegionRanges = {{gap, second->endSeconds}};
+    controller->onQueryHostCursorSeconds = [gap] { return gap; };
+    CHECK(controller->executeCommand(CommandIDs::a11yNoteAtPlayhead));
+    CHECK(layer.getSelection().size() == 1 && *layer.getSelection().begin() == 1);
+    project.getAudioData().playbackRegionRanges = {{gap, gap + 0.0001}};
+    juce::String speech;
+    controller->onAnnouncement = [&](const juce::String& text) { speech = text; };
+    CHECK(controller->executeCommand(CommandIDs::a11yNoteAtPlayhead));
+    CHECK(speech == TR("a11y.no_notes"));
+    CHECK(layer.getSelection().size() == 1 && *layer.getSelection().begin() == 1);
+    controller->onAnnouncement = {};
+    controller->onQueryHostCursorSeconds = {};
+    project.getAudioData().playbackRegionRanges.clear();
 
     // A vocal-only property must not survive switching to a polyphonic project.
     Project vocal;
@@ -576,6 +604,189 @@ static void testSplitSelectionTarget()
   }
 }
 
+static void testReaperCursorTracker()
+{
+  ReaperCursorTracker tracker;
+  const auto read = [&](int state, double edit, double play) {
+    const ReaperCursorTracker::TransportSnapshot snapshot{state, edit, play};
+    tracker.observe(snapshot);
+    return tracker.resolveHostSeconds(snapshot);
+  };
+  CHECK(read(0, 0, 12) == 0.0);
+  CHECK(read(1, 2, 0) == 0.0);
+  CHECK(read(4, 2, 10) == 10.0);
+  CHECK(read(3, 2, 11) == 11.0);
+  CHECK(read(2, 2, 12) == 12.0);
+  CHECK(read(2, 2.0000005, 12) == 12.0);
+  CHECK(read(2, 3, 12) == 3.0);
+  CHECK(read(2, 3, 12) == 3.0);
+  CHECK(read(2, 2, 12) == 2.0);
+  CHECK(read(2, 0, 12) == 0.0);
+  CHECK(read(0, 4, 12) == 4.0);
+  CHECK(read(2, 5, 14) == 14.0);
+  CHECK(read(2, 6, 14) == 6.0);
+  tracker.reset();
+  CHECK(read(2, 6, 14) == 14.0);
+  CHECK(read(2, 7, 14) == 7.0);
+  CHECK(read(6, 7, 15) == 15.0);
+  CHECK(read(2, 7, 16) == 16.0);
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  CHECK(!read(0, nan, 1));
+  CHECK(read(0, 1, inf) == 1.0);
+  CHECK(!read(1, 1, inf));
+  CHECK(!read(4, 1, nan));
+  CHECK(read(1, nan, 2) == 2.0);
+  CHECK(read(2, inf, 3) == 3.0);
+  CHECK(read(2, 4, 3) == 3.0);
+  CHECK(read(2, 4, nan) == 4.0);
+  CHECK(!read(2, nan, inf));
+}
+
+static void testHostCursorCommands()
+{
+  Project project;
+  auto& audio = project.getAudioData();
+  audio.sampleRate = SAMPLE_RATE;
+  audio.waveform.setSize(1, 4 * SAMPLE_RATE);
+  audio.waveform.clear();
+  audio.f0.assign(350, 440.0f);
+  audio.basePitch.assign(350, 69.0f);
+  audio.deltaPitch.assign(350, 0.0f);
+  audio.playbackRegionRanges = {{0.25, 0.75}, {1.0, 1.0}, {1.5, 2.5}};
+  project.addNote(Note(5, 20, 60.0f));
+  project.addNote(Note(40, 60, 64.0f));
+  project.addNote(Note(140, 180, 69.0f));
+  PitchUndoManager history;
+  juce::String speech;
+  int queries = 0;
+  std::optional<double> host = 3.0;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+  roll.setTrackViewMode(true);
+  roll.setCycleEditEnabled(true);
+  roll.setTimelineDisplayOffset(1.0);
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  roll.setCursorTime(0.0);
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+  controller->onAnnouncement = [&](const juce::String& text) { speech = text; };
+  controller->onQueryHostCursorSeconds = [&] { ++queries; return host; };
+  const auto run = [&](juce::CommandID command) {
+    speech.clear();
+    CHECK(controller->executeCommand(command));
+  };
+  const auto arrow = [&](int key, bool shift) {
+    CHECK(controller->handleKeyPress(juce::KeyPress(key, shift ? juce::ModifierKeys::shiftModifier
+                                                            : juce::ModifierKeys::noModifiers, 0)));
+  };
+  arrow(juce::KeyPress::rightKey, false);
+  CHECK(project.getNotes()[0].isSelected());
+  host = 8.0;
+  arrow(juce::KeyPress::rightKey, true);
+  CHECK(project.getSelectedNotes().size() == 2);
+  host = 1.5;
+  arrow(juce::KeyPress::leftKey, true);
+  CHECK(project.getSelectedNotes().size() == 1 && project.getNotes()[0].isSelected());
+  arrow(juce::KeyPress::rightKey, false);
+  host = 3.0;
+  arrow(juce::KeyPress::leftKey, false);
+  CHECK(project.getNotes()[0].isSelected() && queries == 0);
+
+  run(CommandIDs::a11yNoteAtPlayhead);
+  CHECK(project.getNotes()[2].isSelected());
+  double requestedSeek = -1.0;
+  controller->onRequestSeek = [&](double time) { requestedSeek = time; };
+  const int queriesBeforeSeek = queries;
+  run(CommandIDs::a11yPlayheadToNote);
+  CHECK(requestedSeek == framesToSeconds(140) && queries == queriesBeforeSeek);
+  project.setLoopRange(0.5, 2.0);
+  int changes = 0;
+  roll.onLoopRangeChanged = [&](const LoopRange&) { ++changes; };
+  const auto outside = TR("a11y.cursor_outside_clip");
+  CHECK(outside == "Cursor outside active clip");
+  for (double time : {0.5, 2.0, 4.0})
+  {
+    host = time;
+    run(CommandIDs::a11yNoteAtPlayhead);
+    CHECK(speech == outside && project.getNotes()[2].isSelected());
+    run(CommandIDs::a11ySplitNote);
+    CHECK(speech == outside && project.getNotes().size() == 3);
+    CHECK(project.getNotes()[2].getStartFrame() == 140 && project.getNotes()[2].getEndFrame() == 180);
+    CHECK(controller->editLoop(CommandIDs::a11ySetLoopStart) == outside);
+    CHECK(controller->editLoop(CommandIDs::a11ySetLoopEnd) == outside);
+    CHECK(changes == 0 && project.getLoopRange().startSeconds == 0.5 && project.getLoopRange().endSeconds == 2.0);
+    run(CommandIDs::a11ySpeakTimeline);
+    CHECK(speech.contains(outside));
+    CHECK(speech.contains(MusicalSpeechFormatter::formatTimelinePosition(
+        TimelineDisplayMode::Time, time, time, 120.0, 4, 4)));
+  }
+  for (double time : {1.25, 1.75, 2.5, 3.5})
+  {
+    host = time;
+    run(CommandIDs::a11yNoteAtPlayhead);
+    CHECK(project.getNotes()[time < 2.0 ? 1 : 2].isSelected());
+    CHECK(speech != outside);
+  }
+  host = 1.25;
+  run(CommandIDs::a11ySetLoopStart);
+  CHECK(project.getLoopRange().startSeconds == 0.25);
+  host = 3.5;
+  run(CommandIDs::a11ySetLoopEnd);
+  CHECK(project.getLoopRange().endSeconds == 2.5 && changes == 2);
+  audio.playbackRegionRanges = {{0.25, 0.3}};
+  host = 1.25;
+  run(CommandIDs::a11yNoteAtPlayhead);
+  CHECK(speech == TR("a11y.no_notes") && project.getNotes()[2].isSelected());
+  const double clipStart = framesToSeconds(20);
+  audio.playbackRegionRanges = {{clipStart, 0.3}};
+  host = clipStart + 1.0;
+  run(CommandIDs::a11yNoteAtPlayhead);
+  CHECK(speech == TR("a11y.no_notes") && !project.getNotes()[0].isSelected());
+  host.reset();
+  run(CommandIDs::a11yNoteAtPlayhead);
+  CHECK(project.getNotes()[0].isSelected());
+  host = std::numeric_limits<double>::infinity();
+  run(CommandIDs::a11ySpeakTimeline);
+  CHECK(speech.contains("00:01.000") && !speech.contains(outside));
+  controller->onQueryHostCursorSeconds = {};
+  run(CommandIDs::a11yNoteAtPlayhead);
+  CHECK(project.getNotes()[0].isSelected());
+
+  audio.playbackRegionRanges.clear();
+  roll.setTimelineDisplayOffset(-1.0);
+  controller->onQueryHostCursorSeconds = [&] { return host; };
+  host = 3.0;
+  run(CommandIDs::a11ySpeakTimeline);
+  CHECK(speech.contains("00:03.000") && !speech.contains(outside));
+  host = 3.001;
+  run(CommandIDs::a11ySpeakTimeline);
+  CHECK(speech.contains(outside));
+  host = 2.0;
+  roll.setTimelineBeatSignature(4, 4);
+  roll.setTimelineTempoBpm(120.0);
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Beats);
+  run(CommandIDs::a11ySpeakTimeline);
+  CHECK(speech.contains("Bar 2 Beat 1") && !speech.contains(outside));
+  audio.playbackRegionRanges = {{1.5, 2.5}};
+  host = framesToSeconds(153.25f) - 1.0;
+  run(CommandIDs::a11yNoteAtPlayhead);
+  CHECK(project.getNotes()[2].isSelected());
+  run(CommandIDs::a11ySplitNote);
+  CHECK(project.getNotes().size() == 4);
+  bool found = false;
+  for (const auto& note : project.getNotes())
+    found = found || note.getStartFrame() == 153;
+  CHECK(found && roll.getCursorTime() == 0.0);
+  host = 1.4;
+  run(CommandIDs::a11ySplitNote);
+  CHECK(project.getNotes().size() == 5);
+  const auto selected = project.getSelectedNotes();
+  CHECK(selected.size() == 1 && selected.front()->getStartFrame() == 166);
+}
+
 static void testRightBracketStepsPlayhead()
 {
   Project project;
@@ -779,6 +990,8 @@ int main()
   testLocalizationKeys();
   testAraClipStepping();
   testLoopBoundaryCommands();
+  testReaperCursorTracker();
+  testHostCursorCommands();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
   testEdgesChromaticOutOfTuneAndCursorSplit();

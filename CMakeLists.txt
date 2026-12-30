@@ -424,6 +424,8 @@ endif()
 
 file(GLOB PLUGIN_SOURCES
     "Source/Plugin/PluginProcessor.cpp" "Source/Plugin/PluginProcessor.h"
+    "Source/Plugin/ReaperHostBridge.cpp" "Source/Plugin/ReaperHostBridge.h"
+    "Source/Plugin/ReaperCursorTracker.h"
     "Source/Plugin/PluginEditor.cpp" "Source/Plugin/PluginEditor.h"
     "Source/Plugin/AAX_VARABinding.cpp"
     "Source/Plugin/ARADocumentController.cpp" "Source/Plugin/ARADocumentController.h"

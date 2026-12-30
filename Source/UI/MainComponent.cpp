@@ -1386,6 +1386,12 @@ MainComponent::MainComponent(bool enableAudioDevice)
   if (auto *acc = pianoRoll.getAccessibilityController())
   {
     acc->onRequestSeek = [this](double time) { seek(time); };
+    acc->onQueryHostCursorSeconds = [this]() -> std::optional<double> {
+      if (!accessibilityHostCursorProvider.getHostCursorSeconds ||
+          juce::Time::getMillisecondCounterHiRes() < localSeekUntilMs)
+        return std::nullopt;
+      return accessibilityHostCursorProvider.getHostCursorSeconds();
+    };
     acc->onRequestPitchMacroPopup = [this]() { pianoRollView.showPitchCenterPopup(); };
     acc->onCycleLandmarkFocus = [this](bool reverse) { cycleLandmarkFocus(reverse); };
   }
@@ -2138,6 +2144,9 @@ void MainComponent::timerCallback()
     screenReaderPollCounter = 0;
     syncAccessibilityCommandRegistration();
   }
+
+  if (accessibilityCommandsRegistered && accessibilityHostCursorProvider.poll)
+    accessibilityHostCursorProvider.poll();
 
   dispatchPendingDragAudition();
   refreshNoteAuditions();

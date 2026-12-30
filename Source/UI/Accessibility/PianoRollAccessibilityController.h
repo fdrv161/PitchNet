@@ -78,6 +78,8 @@ public:
 
     // Host / MainComponent integration callbacks
     std::function<void(double projectSeconds)> onRequestSeek;
+    std::function<std::optional<double>()> onQueryHostCursorSeconds;
+    std::function<void(const juce::String&)> onAnnouncement;
     std::function<void()> onRequestPitchMacroPopup;
     std::function<void(bool reverse)> onCycleLandmarkFocus;
 
@@ -128,6 +130,14 @@ private:
     bool quickSnapSelectedNotes();
     bool splitOrMergeSelectedNotes(bool merge);
     bool speakReferenceComparison() const;
+    enum class CursorResolution { Local, ValidHost, OutsideActiveRegion };
+    struct ResolvedCursor
+    {
+        CursorResolution status = CursorResolution::Local;
+        double projectSeconds = 0.0;
+    };
+    ResolvedCursor resolveEffectiveCursor() const;
+    bool isProjectTimeInActiveRegion(const Project& project, double projectSeconds) const;
     double getEffectiveCursorProjectSeconds() const;
     bool resetSelectedNotes(bool restoreAll);
     bool openRestoreContextMenu();

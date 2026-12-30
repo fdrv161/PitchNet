@@ -266,6 +266,9 @@ public:
       std::function<void(const juce::String &)> callback) override {
     onRegionActivationRequested = std::move(callback);
   }
+  void setAccessibilityHostCursorProvider(AccessibilityHostCursorProvider provider) override {
+    accessibilityHostCursorProvider = std::move(provider);
+  }
   void setHostTransportControlAvailable(bool available) override;
   bool isHostTransportControlAvailable() const {
     return hostTransportControlAvailable;
@@ -621,6 +624,7 @@ private:
   std::unique_ptr<NavigationShortcutsOverlay> shortcutsOverlay;
   juce::Component::SafePointer<juce::Component> preOverlayFocus;
   int appliedKeyMappingsVersion = -1;
+  AccessibilityHostCursorProvider accessibilityHostCursorProvider;
   bool accessibilityCommandsRegistered = false;
   int screenReaderPollCounter = 0;
   // Where playback started, or where the cursor was last set while playing.

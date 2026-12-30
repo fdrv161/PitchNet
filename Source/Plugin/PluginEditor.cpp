@@ -333,6 +333,8 @@ PitchNetAudioProcessorEditor::getARAClientExtensions() {
 #endif
 
 PitchNetAudioProcessorEditor::~PitchNetAudioProcessorEditor() {
+  if (mainView != nullptr)
+    mainView->setAccessibilityHostCursorProvider({});
   stopTimer();
 
   // Some ARA hosts briefly overlap editor instances while rebuilding the plug-
@@ -407,6 +409,20 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
   mainView->setOnRecordArmChanged(nullptr);
   // ARA gives us a host link: transport controls and cycle editing are live.
   mainView->setHostTransportControlAvailable(true);
+
+  auto tracker = std::make_shared<ReaperCursorTracker>();
+  mainView->setAccessibilityHostCursorProvider({
+      [&processor = audioProcessor, tracker] {
+        if (auto snap = processor.queryReaperTransport())
+          tracker->observe(*snap);
+      },
+      [&processor = audioProcessor, tracker]() -> std::optional<double> {
+        auto snap = processor.queryReaperTransport();
+        if (!snap)
+          return std::nullopt;
+        tracker->observe(*snap);
+        return tracker->resolveHostSeconds(*snap);
+      }});
 
   // Listen for host selection changes to switch the canvas to the clicked
   // region (per-region Projects).
