@@ -454,6 +454,7 @@
   "a11y.breath_mode_off": "Режим вдохов выключен",
   "a11y.chord_mode_on": "Дорожка аккордов включена",
   "a11y.chord_mode_off": "Дорожка аккордов выключена",
+  "a11y.chord_lane_hidden": "Дорожка аккордов скрыта",
   "a11y.no_breaths": "В этом дубле нет распознанных вдохов",
   "a11y.no_breath_selected": "Вдох не выбран",
   "a11y.breath_of": "Вдох {index} из {total}, {gain}, {time}",

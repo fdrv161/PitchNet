@@ -449,6 +449,7 @@
   "a11y.breath_mode_off": "Breath mode off",
   "a11y.chord_mode_on": "Chord track on",
   "a11y.chord_mode_off": "Chord track off",
+  "a11y.chord_lane_hidden": "Chord track is hidden",
   "a11y.no_breaths": "No breath notes detected in this take",
   "a11y.no_breath_selected": "No breath note selected",
   "a11y.breath_of": "Breath {index} of {total}, {gain}, {time}",

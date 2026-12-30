@@ -442,6 +442,7 @@
   "a11y.breath_mode_off": "Modo de respiraciones desactivado",
   "a11y.chord_mode_on": "Pista de acordes activada",
   "a11y.chord_mode_off": "Pista de acordes desactivada",
+  "a11y.chord_lane_hidden": "La pista de acordes está oculta",
   "a11y.no_breaths": "No se detectaron respiraciones en esta toma",
   "a11y.no_breath_selected": "Ninguna respiración seleccionada",
   "a11y.breath_of": "Respiración {index} de {total}, {gain}, {time}",
