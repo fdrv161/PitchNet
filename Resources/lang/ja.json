@@ -480,5 +480,6 @@
   "a11y.assignment_cannot_split": "ノートが短すぎて分割できません",
   "a11y.assignment_merged_done": "ノートを結合しました",
   "a11y.assignment_cannot_merge": "結合できる隣のノートがありません",
-  "a11y.preview_pitch": "{pitch} を試聴"
+  "a11y.preview_pitch": "{pitch} を試聴",
+  "a11y.chord_mode_blocked_edit": "先にコードトラック操作を終了してください"
 }

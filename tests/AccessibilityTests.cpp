@@ -813,17 +813,17 @@ static void testChordLaneAccessibility()
   CHECK(previewRequests == 1 && lastPreviewStart == 0 && lastPreviewEnd > 0);
   // Note-editing keys and commands do not leak through to underlying polyphonic notes while in chord mode
   press(juce::KeyPress::upKey, ctrl);
-  CHECK(speech.empty());
+  expectSpeech(TR("a11y.chord_mode_blocked_edit"));
   press(juce::KeyPress::downKey, juce::ModifierKeys::altModifier | juce::ModifierKeys::shiftModifier);
-  CHECK(speech.empty());
+  expectSpeech(TR("a11y.chord_mode_blocked_edit"));
   press(juce::KeyPress::deleteKey);
-  CHECK(speech.empty());
+  expectSpeech(TR("a11y.chord_mode_blocked_edit"));
   for (auto blocked : {CommandIDs::a11ySnapPitch, CommandIDs::a11yResetProperty,
                        CommandIDs::a11yResetAllEdits, CommandIDs::a11yNudgePitchUpChromatic,
                        CommandIDs::a11yNudgePitchDownChromatic})
   {
     command(blocked);
-    CHECK(speech.empty());
+    expectSpeech(TR("a11y.chord_mode_blocked_edit"));
   }
   CHECK(!history.canUndo());
   // P auditions the full focused chord span

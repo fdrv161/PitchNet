@@ -480,5 +480,6 @@
   "a11y.assignment_cannot_split": "음표가 너무 짧아 분할할 수 없습니다",
   "a11y.assignment_merged_done": "음표 병합됨",
   "a11y.assignment_cannot_merge": "병합할 인접 음표가 없습니다",
-  "a11y.preview_pitch": "{pitch} 미리 듣기"
+  "a11y.preview_pitch": "{pitch} 미리 듣기",
+  "a11y.chord_mode_blocked_edit": "먼저 코드 트랙 탐색을 종료하세요"
 }

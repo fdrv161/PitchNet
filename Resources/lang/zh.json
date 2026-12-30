@@ -485,5 +485,6 @@
   "a11y.assignment_cannot_split": "音符太短，无法拆分",
   "a11y.assignment_merged_done": "音符已合并",
   "a11y.assignment_cannot_merge": "没有可合并的相邻音符",
-  "a11y.preview_pitch": "试听 {pitch}"
+  "a11y.preview_pitch": "试听 {pitch}",
+  "a11y.chord_mode_blocked_edit": "请先退出和弦轨导航"
 }

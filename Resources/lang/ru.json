@@ -650,5 +650,6 @@
   "a11y.assignment_split_done": "Нота разделена",
   "a11y.assignment_cannot_split": "Нота слишком короткая для разделения",
   "a11y.assignment_merged_done": "Ноты объединены",
-  "a11y.assignment_cannot_merge": "Нет соседней ноты для объединения"
+  "a11y.assignment_cannot_merge": "Нет соседней ноты для объединения",
+  "a11y.chord_mode_blocked_edit": "Сначала выйдите из режима дорожки аккордов"
 }

@@ -643,5 +643,6 @@
   "a11y.off": "Desactivado",
   "a11y.tool_hint_split": "Pulsa K para dividir, Shift+K para fusionar",
   "a11y.tool_hint_pitch_drawing": "Herramienta de dibujo de tono con ratón",
-  "a11y.tool_hint_timing": "Pulsa Alt+3 para inicio de nota, Alt+5 para duración, o Coma y Punto para cambiar de propiedad"
+  "a11y.tool_hint_timing": "Pulsa Alt+3 para inicio de nota, Alt+5 para duración, o Coma y Punto para cambiar de propiedad",
+  "a11y.chord_mode_blocked_edit": "Sal primero de la navegación de acordes"
 }

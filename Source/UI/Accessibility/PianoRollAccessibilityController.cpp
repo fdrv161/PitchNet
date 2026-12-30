@@ -1089,7 +1089,10 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             }
             flushPendingCommit();
             if (chordNavigationMode_)
+            {
+                announce(TR("a11y.chord_mode_blocked_edit"));
                 return true;
+            }
             return quickSnapSelectedNotes(/*valueOnly=*/false);
 
         case CommandIDs::a11yCorrectPitchMacro:
@@ -1100,7 +1103,10 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             }
             flushPendingCommit();
             if (chordNavigationMode_)
+            {
+                announce(TR("a11y.chord_mode_blocked_edit"));
                 return true;
+            }
             if (onRequestPitchMacroPopup && !owner_.isPolyphonicActive())
             {
                 onRequestPitchMacroPopup();
@@ -1119,13 +1125,19 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
         case CommandIDs::a11yResetProperty:
             flushPendingCommit();
             if (chordNavigationMode_)
+            {
+                announce(TR("a11y.chord_mode_blocked_edit"));
                 return true;
+            }
             return resetSelectedNotes(false);
 
         case CommandIDs::a11yResetAllEdits:
             flushPendingCommit();
             if (chordNavigationMode_)
+            {
+                announce(TR("a11y.chord_mode_blocked_edit"));
                 return true;
+            }
             return resetSelectedNotes(true);
 
         case CommandIDs::a11yToggleBreathMode:
@@ -1190,7 +1202,10 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
                 return true;
             }
             if (chordNavigationMode_)
+            {
+                announce(TR("a11y.chord_mode_blocked_edit"));
                 return true;
+            }
             return adjustPitchChromaticStep(1);
 
         case CommandIDs::a11yNudgePitchDownChromatic:
@@ -1200,7 +1215,10 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
                 return true;
             }
             if (chordNavigationMode_)
+            {
+                announce(TR("a11y.chord_mode_blocked_edit"));
                 return true;
+            }
             return adjustPitchChromaticStep(-1);
 
         case CommandIDs::a11yNextOutOfTuneNote:
@@ -1577,7 +1595,10 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
         {
             if (chordNavigationMode_)
+            {
+                announce(TR("a11y.chord_mode_blocked_edit"));
                 return true;
+            }
             const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
             return adjustActiveProperty(dir, mods);
         }
@@ -1591,7 +1612,10 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         if (shift && (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey))
         {
             if (chordNavigationMode_)
+            {
+                announce(TR("a11y.chord_mode_blocked_edit"));
                 return true;
+            }
             const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
             return adjustActiveProperty(dir, mods);
         }
@@ -1617,7 +1641,10 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
     {
         if (chordNavigationMode_)
+        {
+            announce(TR("a11y.chord_mode_blocked_edit"));
             return true;
+        }
         // Plain Up/Down do not edit notes accidentally; instead they remind the user
         // of the modifier shortcut.
         announce(localizeModifierNames(TR("a11y.hint_edit_modifier")));
@@ -1637,7 +1664,10 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     {
         flushPendingCommit();
         if (chordNavigationMode_)
+        {
+            announce(TR("a11y.chord_mode_blocked_edit"));
             return true;
+        }
         if (owner_.isPolyphonicActive())
         {
             auto& layer = owner_.getPolyphonicLayer();

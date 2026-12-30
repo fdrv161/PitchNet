@@ -482,5 +482,6 @@
   "a11y.assignment_cannot_split": "Nota muito curta para dividir",
   "a11y.assignment_merged_done": "Notas unidas",
   "a11y.assignment_cannot_merge": "Sem nota adjacente para unir",
-  "a11y.preview_pitch": "Ouvir {pitch}"
+  "a11y.preview_pitch": "Ouvir {pitch}",
+  "a11y.chord_mode_blocked_edit": "Saia primeiro da navegação da faixa de acordes"
 }
