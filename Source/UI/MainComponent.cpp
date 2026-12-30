@@ -1387,11 +1387,21 @@ MainComponent::MainComponent(bool enableAudioDevice)
   {
     toolbar.setLoopEnabled(range.enabled);
     pianoRoll.repaint();
-    if (isPluginMode() && onRequestHostLoopRange)
-      onRequestHostLoopRange(pianoRoll.projectToTimeline(range.startSeconds),
-                             pianoRoll.projectToTimeline(range.endSeconds),
-                             range.enabled,
-                             range.endSeconds > range.startSeconds);
+    if (isPluginMode())
+    {
+      const double startTimeline = pianoRoll.projectToTimeline(range.startSeconds);
+      const double endTimeline = pianoRoll.projectToTimeline(range.endSeconds);
+      const bool hasRange = range.endSeconds > range.startSeconds;
+      // Keep the host-loop cache aligned so immediate clip switches do not
+      // replay stale loop bounds onto the newly focused region.
+      hasCachedHostLoopRange = true;
+      cachedHostLoopStartSeconds = startTimeline;
+      cachedHostLoopEndSeconds = endTimeline;
+      cachedHostLoopEnabled = range.enabled;
+      cachedHostLoopHasRange = hasRange;
+      if (onRequestHostLoopRange)
+        onRequestHostLoopRange(startTimeline, endTimeline, range.enabled, hasRange);
+    }
 
     if (auto *audioEngine = editorController
                                 ? editorController->getAudioEngine()
@@ -5670,6 +5680,30 @@ bool MainComponent::isARAModeActive() const
   return false;
 }
 
+void MainComponent::stepAraClip(int direction)
+{
+  if (onStepAraClipRequested)
+  {
+    pianoRoll.flushPendingAccessibilityCommit();
+    onStepAraClipRequested(direction);
+  }
+  else if (auto *controller = pianoRoll.getAccessibilityController())
+    controller->announce(TR("a11y.ara_clips_unavailable"));
+}
+
+void MainComponent::announceAraClipSwitch(const juce::String &name, int index, int total,
+                                          double hostStartSeconds,
+                                          AccessibilityUI::AraClipStepResult::Outcome outcome)
+{
+  if (auto *controller = pianoRoll.getAccessibilityController())
+  {
+    if (outcome == AccessibilityUI::AraClipStepResult::Outcome::Switched &&
+        !pianoRoll.hasKeyboardFocus(false))
+      pianoRoll.grabKeyboardFocus();
+    controller->announceAraClipSwitched(name, index, total, hostStartSeconds, outcome);
+  }
+}
+
 // ApplicationCommandTarget interface implementations
 juce::ApplicationCommandTarget *MainComponent::getNextCommandTarget()
 {
@@ -5761,7 +5795,13 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID> &commands)
         CommandIDs::a11yPrevReferenceMismatch,
         CommandIDs::a11ySplitAtReference,
         CommandIDs::a11yNextChordGroup,
-        CommandIDs::a11yPrevChordGroup};
+        CommandIDs::a11yPrevChordGroup,
+        CommandIDs::a11yNextAraClip,
+        CommandIDs::a11yPrevAraClip,
+        CommandIDs::a11ySetLoopStart,
+        CommandIDs::a11ySetLoopEnd,
+        CommandIDs::a11yToggleLoop,
+        CommandIDs::a11yClearLoop};
     commands.addArray(a11yCommands, sizeof(a11yCommands) / sizeof(a11yCommands[0]));
   }
 }
@@ -5999,6 +6039,12 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::a11yNextReferenceMismatch:
   case CommandIDs::a11yPrevReferenceMismatch:
   case CommandIDs::a11ySplitAtReference:
+  case CommandIDs::a11yNextAraClip:
+  case CommandIDs::a11yPrevAraClip:
+  case CommandIDs::a11ySetLoopStart:
+  case CommandIDs::a11ySetLoopEnd:
+  case CommandIDs::a11yToggleLoop:
+  case CommandIDs::a11yClearLoop:
   {
     const auto a11yCat = TR("category.accessibility");
     const bool overlayOpen =
@@ -6011,6 +6057,36 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
 
     switch (commandID)
     {
+      case CommandIDs::a11yNextAraClip:
+        result.setInfo(TR("a11y.cmd.next_ara_clip"), TR("a11y.cmd.next_ara_clip_desc"), a11yCat, 0);
+        result.addDefaultKeypress(juce::KeyPress::pageDownKey, juce::ModifierKeys::noModifiers);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yPrevAraClip:
+        result.setInfo(TR("a11y.cmd.prev_ara_clip"), TR("a11y.cmd.prev_ara_clip_desc"), a11yCat, 0);
+        result.addDefaultKeypress(juce::KeyPress::pageUpKey, juce::ModifierKeys::noModifiers);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11ySetLoopStart:
+        result.setInfo(TR("a11y.cmd.set_loop_start"), TR("a11y.cmd.set_loop_start_desc"), a11yCat, 0);
+        result.addDefaultKeypress('[', juce::ModifierKeys::commandModifier);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11ySetLoopEnd:
+        result.setInfo(TR("a11y.cmd.set_loop_end"), TR("a11y.cmd.set_loop_end_desc"), a11yCat, 0);
+        result.addDefaultKeypress(']', juce::ModifierKeys::commandModifier);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yToggleLoop:
+        result.setInfo(TR("a11y.cmd.toggle_loop"), TR("a11y.cmd.toggle_loop_desc"), a11yCat, 0);
+        result.addDefaultKeypress('l', juce::ModifierKeys::noModifiers);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yClearLoop:
+        result.setInfo(TR("a11y.cmd.clear_loop"), TR("a11y.cmd.clear_loop_desc"), a11yCat, 0);
+        result.addDefaultKeypress('l', juce::ModifierKeys::shiftModifier);
+        result.setActive(a11yActive);
+        break;
       case CommandIDs::a11yNextLandmark:
         result.setInfo(TR("a11y.cmd.next_landmark"), TR("a11y.cmd.next_landmark"), a11yCat, 0);
         result.addDefaultKeypress(juce::KeyPress::F6Key, juce::ModifierKeys::noModifiers);
@@ -6484,6 +6560,12 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
   case CommandIDs::a11yNextReferenceMismatch:
   case CommandIDs::a11yPrevReferenceMismatch:
   case CommandIDs::a11ySplitAtReference:
+  case CommandIDs::a11yNextAraClip:
+  case CommandIDs::a11yPrevAraClip:
+  case CommandIDs::a11ySetLoopStart:
+  case CommandIDs::a11ySetLoopEnd:
+  case CommandIDs::a11yToggleLoop:
+  case CommandIDs::a11yClearLoop:
     if (auto *a11y = pianoRoll.getAccessibilityController();
         a11y != nullptr && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     {
@@ -6495,6 +6577,20 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
           focused == nullptr || focused == this || focused == getParentComponent();
       if (!pianoRollFocused)
         return true; // Ignore editor-only keys on toolbar/side panels without beeping
+      if (info.commandID == CommandIDs::a11yNextAraClip || info.commandID == CommandIDs::a11yPrevAraClip)
+      {
+        stepAraClip(info.commandID == CommandIDs::a11yNextAraClip ? 1 : -1);
+        return true;
+      }
+      if (info.commandID == CommandIDs::a11ySetLoopStart ||
+          info.commandID == CommandIDs::a11ySetLoopEnd ||
+          info.commandID == CommandIDs::a11yToggleLoop ||
+          info.commandID == CommandIDs::a11yClearLoop)
+      {
+        pianoRoll.flushPendingAccessibilityCommit();
+        a11y->announce(a11y->editLoop(info.commandID, isPluginMode()));
+        return true;
+      }
       return a11y->executeCommand(info.commandID);
     }
     return false;

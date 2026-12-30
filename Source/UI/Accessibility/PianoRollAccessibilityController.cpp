@@ -144,6 +144,74 @@ void PianoRollAccessibilityController::announce(const juce::String& message, boo
     ScreenReaderAnnouncer::announce(owner_, message, interrupt);
 }
 
+juce::String PianoRollAccessibilityController::announceAraClipSwitched(
+    const juce::String& name, int index, int total, double hostStartSeconds,
+    AraClipStepResult::Outcome outcome)
+{
+    using Outcome = AraClipStepResult::Outcome;
+    juce::String message;
+    switch (outcome)
+    {
+        case Outcome::Empty:   message = TR("a11y.ara_no_clips"); break;
+        case Outcome::Single:  message = TR("a11y.ara_single_clip"); break;
+        case Outcome::AtFirst: message = TR("a11y.ara_first_clip"); break;
+        case Outcome::AtLast:  message = TR("a11y.ara_last_clip"); break;
+        case Outcome::Switched:
+        {
+            // Split clips can share a project, so binding alone may not reset
+            // focus or clear stale note selection from the previous clip.
+            onProjectChanged();
+            if (auto* project = owner_.getProject())
+            {
+                project->deselectAllNotes();
+                owner_.getPolyphonicLayer().clearSelection();
+                owner_.updatePitchToolHandlesFromSelection();
+                owner_.repaint();
+
+                int count = 0;
+                const auto& ranges = project->getAudioData().playbackRegionRanges;
+                const auto overlaps = [&ranges](double start, double end) {
+                    if (ranges.empty())
+                        return true;
+                    for (const auto& span : ranges)
+                        if (start < span.second && end > span.first)
+                            return true;
+                    return false;
+                };
+                if (owner_.isPolyphonicActive())
+                {
+                    for (const auto& note : owner_.getPolyphonicLayer().getOrderedNotesForNavigation())
+                        if (overlaps(note.startSeconds, note.endSeconds))
+                            ++count;
+                }
+                else
+                {
+                    for (const auto& note : project->getNotes())
+                        if (!note.isRest() && overlaps(framesToSeconds(note.getStartFrame()),
+                                                       framesToSeconds(note.getEndFrame())))
+                            ++count;
+                }
+                message = TR("a11y.ara_clip_switched").replace("{count}", juce::String(count));
+            }
+            else
+            {
+                message = TR("a11y.ara_clip_switched_analyzing");
+            }
+            break;
+        }
+    }
+    // A clip's local downbeat must not shift the host bar in Clip view.
+    const auto position = MusicalSpeechFormatter::formatTimelinePosition(
+        owner_.timelineDisplayMode, hostStartSeconds, hostStartSeconds,
+        owner_.timelineTempoBpm, owner_.timelineBeatNumerator, owner_.timelineBeatDenominator);
+    message = message.replace("{index}", juce::String(index))
+                     .replace("{total}", juce::String(total))
+                     .replace("{start}", position)
+                     .replace("{name}", name);
+    announce(message);
+    return message;
+}
+
 void PianoRollAccessibilityController::onProjectChanged()
 {
     stopTimer();
@@ -737,6 +805,132 @@ juce::String PianoRollAccessibilityController::getFocusSummaryString() const
            ", " + propertyName(activeProperty_);
 }
 
+juce::String PianoRollAccessibilityController::editLoop(juce::CommandID commandID, bool hostManagedLoop)
+{
+    constexpr double kMinLoopSpanSeconds = 0.01;
+    auto* project = owner_.getProject();
+    const double duration = project ? project->getAudioData().getDuration() : 0.0;
+    if (duration <= 0.0)
+        return TR("a11y.loop_no_audio");
+    if (!owner_.isCycleEditEnabled())
+        return TR("a11y.loop_unavailable");
+
+    // Scope loop bounds to the active playback region when present and never
+    // below host timeline zero, preventing negative DAW cycle start times on
+    // split ARA clips with negative display offsets.
+    double minBound = 0.0;
+    double maxBound = duration;
+    const auto& ranges = project->getAudioData().playbackRegionRanges;
+    if (!ranges.empty())
+    {
+        double rangeMin = duration;
+        double rangeMax = 0.0;
+        for (const auto& span : ranges)
+        {
+            rangeMin = std::min(rangeMin, span.first);
+            rangeMax = std::max(rangeMax, span.second);
+        }
+        rangeMin = std::clamp(rangeMin, 0.0, duration);
+        rangeMax = std::clamp(rangeMax, 0.0, duration);
+        if (rangeMax > rangeMin + kMinLoopSpanSeconds)
+        {
+            minBound = rangeMin;
+            maxBound = rangeMax;
+        }
+    }
+    const double hostZeroProject = owner_.timelineToProject(0.0);
+    if (hostZeroProject > minBound && hostZeroProject < maxBound - kMinLoopSpanSeconds)
+        minBound = hostZeroProject;
+
+    const auto current = project->getLoopRange();
+    const double pos = std::clamp(getEffectiveCursorProjectSeconds(), minBound, maxBound);
+    juce::String message;
+    if (commandID == CommandIDs::a11ySetLoopStart)
+    {
+        if (pos >= maxBound - kMinLoopSpanSeconds)
+            return TR("a11y.loop_start_at_end");
+        const double end = current.endSeconds > pos + kMinLoopSpanSeconds && current.endSeconds <= maxBound
+                               ? current.endSeconds : maxBound;
+        project->setLoopRange(pos, end);
+        message = TR("a11y.loop_start_set");
+    }
+    else if (commandID == CommandIDs::a11ySetLoopEnd)
+    {
+        if (pos <= minBound + kMinLoopSpanSeconds)
+            return TR("a11y.loop_end_at_start");
+        const double start = current.endSeconds > current.startSeconds &&
+                             current.startSeconds >= minBound &&
+                             current.startSeconds < pos - kMinLoopSpanSeconds
+                                 ? current.startSeconds : minBound;
+        project->setLoopRange(start, pos);
+        message = TR("a11y.loop_end_set");
+    }
+    else if (commandID == CommandIDs::a11yClearLoop)
+    {
+        if (hostManagedLoop)
+        {
+            if (!current.enabled)
+                return TR("a11y.loop_clear_host_only");
+            project->setLoopEnabled(false);
+            message = TR("a11y.loop_cleared_host");
+        }
+        else
+        {
+            if (!current.enabled && current.endSeconds <= current.startSeconds)
+                return TR("a11y.loop_already_clear");
+            project->clearLoopRange();
+            message = TR("a11y.loop_cleared");
+        }
+    }
+    else if (commandID != CommandIDs::a11yToggleLoop)
+        return {};
+    else if (current.enabled)
+    {
+        project->setLoopEnabled(false);
+        message = TR("a11y.loop_off");
+    }
+    else if (current.endSeconds > current.startSeconds + kMinLoopSpanSeconds)
+    {
+        project->setLoopEnabled(true);
+        message = TR("a11y.loop_on");
+    }
+    else
+    {
+        double start = maxBound, end = minBound;
+        const auto include = [&](double first, double last) {
+            start = std::min(start, first);
+            end = std::max(end, last);
+        };
+        if (owner_.isPolyphonicActive())
+        {
+            const auto& layer = owner_.getPolyphonicLayer();
+            for (int key : layer.getSelection())
+                if (const auto note = layer.getNoteInfo(key))
+                    include(note->startSeconds, note->endSeconds);
+        }
+        else
+        {
+            for (const auto& note : project->getNotes())
+                if (!note.isRest() && note.isSelected())
+                    include(framesToSeconds(note.getStartFrame()), framesToSeconds(note.getEndFrame()));
+        }
+        start = std::clamp(start, minBound, maxBound);
+        end = std::clamp(end, minBound, maxBound);
+        if (end <= start + kMinLoopSpanSeconds)
+            return TR("a11y.loop_no_range");
+        project->setLoopRange(start, end);
+        message = TR("a11y.loop_on_selection");
+    }
+
+    const auto range = project->getLoopRange();
+    message = message.replace("{start}", formatProjectSeconds(range.startSeconds))
+                     .replace("{end}", formatProjectSeconds(range.endSeconds));
+    if (owner_.onLoopRangeChanged)
+        owner_.onLoopRangeChanged(range);
+    owner_.repaint();
+    return message;
+}
+
 bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
 {
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
@@ -745,6 +939,14 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
     validateProperty(activeProperty_, availableProperties());
     switch (commandID)
     {
+        case CommandIDs::a11ySetLoopStart:
+        case CommandIDs::a11ySetLoopEnd:
+        case CommandIDs::a11yToggleLoop:
+        case CommandIDs::a11yClearLoop:
+            flushPendingCommit();
+            announce(editLoop(commandID));
+            return true;
+
         case CommandIDs::a11yNextLandmark:
         case CommandIDs::a11yPrevLandmark:
             flushPendingCommit();

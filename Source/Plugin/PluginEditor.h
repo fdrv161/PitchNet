@@ -62,6 +62,7 @@ private:
     // Rebuild the Regions card's region list and push it to the UI, but only
     // when it actually differs from what the card already shows.
     void refreshAraRegionList();
+    void stepActiveTrackAraClip(int direction);
     // Switch the canvas to a region the user picked in the Regions card, or
     // clicked on the canvas. A canvas click leaves the view where it is
     // (focusView = false): the region is already on screen.

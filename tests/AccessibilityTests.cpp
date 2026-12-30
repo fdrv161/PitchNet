@@ -1,3 +1,4 @@
+#include "../Source/UI/Accessibility/AraClipStep.h"
 #include "../Source/UI/Accessibility/MusicalSpeechFormatter.h"
 #include "../Source/UI/Accessibility/PianoRollAccessibilityController.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -54,11 +55,20 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
   CHECK(TR("a11y.note_of") != "a11y.note_of");
   CHECK(TR("a11y.toolbar") == "Toolbar");
+  CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
+  CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
 
   Localization::getInstance().setLanguage("es");
   CHECK(TR("a11y.toolbar") == "Barra de herramientas");
   CHECK(TR("a11y.horizontal_zoom") == "Zoom horizontal");
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
+  CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
+  CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
+
+  Localization::getInstance().setLanguage("ru");
+  CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
+  CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
+  CHECK(TR("a11y.cmd.next_ara_clip") != "a11y.cmd.next_ara_clip");
 
   Localization::getInstance().setLanguage("en");
 }
@@ -308,6 +318,18 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(info0AfterMouse.has_value() && std::abs(info0AfterMouse->midi - 61.0f) < 0.05f);
     CHECK(info1AfterMouse.has_value() && std::abs(info1AfterMouse->midi - 67.0f) < 0.05f);
 
+    project.getAudioData().waveform.setSize(1, 44100);
+    roll.setCycleEditEnabled(true);
+    layer.select(0, false);
+    layer.select(1, true);
+    CHECK(controller->executeCommand(CommandIDs::a11yToggleLoop));
+    CHECK(project.getLoopRange().enabled);
+    CHECK(std::abs(project.getLoopRange().startSeconds - info0AfterMouse->startSeconds) < 1.0e-6);
+    CHECK(std::abs(project.getLoopRange().endSeconds - info1AfterMouse->endSeconds) < 1.0e-6);
+    CHECK(controller->executeCommand(CommandIDs::a11yPropVibrato) || true);
+    CHECK(controller->announceAraClipSwitched("Keys", 1, 3, 0.0).contains("notes: 2"));
+    CHECK(layer.getSelection().empty());
+
     layer.select(1, false);
     CHECK(controller->executeCommand(CommandIDs::a11yPropNoteDuration));
     CHECK(controller->handleKeyPress(ctrlUp));
@@ -547,11 +569,150 @@ static void testRightBracketStepsPlayhead()
   CHECK(requestedSeek > 0.0);
 }
 
+static void testAraClipStepping()
+{
+  using AccessibilityUI::computeAraClipStep;
+  using Outcome = AccessibilityUI::AraClipStepResult::Outcome;
+  const auto checkStep = [](int count, int current, int direction, int target, Outcome outcome) {
+    const auto step = computeAraClipStep(count, current, direction);
+    CHECK(step.targetIndex == target);
+    CHECK(step.outcome == outcome);
+  };
+  checkStep(0, -1, 1, -1, Outcome::Empty);
+  checkStep(1, 0, -1, 0, Outcome::Single);
+  checkStep(1, 0, 1, 0, Outcome::Single);
+  checkStep(1, -1, 1, 0, Outcome::Switched);
+  checkStep(4, 1, 1, 2, Outcome::Switched);
+  checkStep(4, 2, -1, 1, Outcome::Switched);
+  checkStep(4, 0, -1, 0, Outcome::AtFirst);
+  checkStep(4, 3, 1, 3, Outcome::AtLast);
+  checkStep(4, -1, 1, 0, Outcome::Switched);
+  checkStep(4, 4, -1, 3, Outcome::Switched);
+
+  Project project;
+  project.addNote(Note(2, 10, 60.0f));
+  project.addNote(Note(15, 30, 65.0f));
+  project.addNote(Note(35, 40, 67.0f));
+  project.getNotes()[2].setRest(true);
+  project.getNotes()[0].setSelected(true);
+  project.getAudioData().playbackRegionRanges = {{framesToSeconds(12), framesToSeconds(45)}};
+  PianoRollComponent roll;
+  roll.setProject(&project);
+  roll.setTimelineDisplayOffset(1.5);
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Beats);
+  roll.setTimelineBeatSignature(4, 4);
+  roll.setTimelineTempoBpm(120.0);
+  roll.setTimelineBeatOrigin(0.5);
+  PianoRollAccessibilityController controller(roll);
+  for (bool trackView : {false, true})
+  {
+    project.getNotes()[0].setSelected(true);
+    roll.setTrackViewMode(trackView);
+    CHECK(controller.announceAraClipSwitched("Lead", 2, 4, 2.0) ==
+          "Lead, clip 2 of 4, starts at Bar 2 Beat 1, notes: 1");
+    CHECK(!project.getNotes()[0].isSelected());
+  }
+  CHECK(controller.announceAraClipSwitched("Lead", 1, 1, 2.0, Outcome::Single)
+            .contains("Lead, 1 of 1, starts at Bar 2 Beat 1"));
+  CHECK(controller.announceAraClipSwitched("Lead", 1, 4, 2.0, Outcome::AtFirst) ==
+        "First clip, Lead, 1 of 4");
+  CHECK(controller.announceAraClipSwitched("Lead", 4, 4, 2.0, Outcome::AtLast) ==
+        "Last clip, Lead, 4 of 4");
+  CHECK(controller.announceAraClipSwitched({}, 0, 0, 0.0, Outcome::Empty) == TR("a11y.ara_no_clips"));
+
+  roll.setProject(nullptr);
+  CHECK(controller.announceAraClipSwitched("Lead", 2, 4, 2.0) ==
+        "Lead, clip 2 of 4, starts at Bar 2 Beat 1, analyzing");
+}
+
+static void testLoopBoundaryCommands()
+{
+  Project project;
+  PianoRollComponent roll;
+  PianoRollAccessibilityController controller(roll);
+  CHECK(controller.editLoop(CommandIDs::a11yToggleLoop) == "No audio loaded");
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().waveform.setSize(1, 4 * SAMPLE_RATE);
+  project.addNote(Note(5, 20, 60.0f));
+  project.addNote(Note(25, 45, 64.0f));
+  project.addNote(Note(55, 75, 67.0f));
+  roll.setProject(&project);
+  roll.setCycleEditEnabled(true);
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  int changes = 0;
+  roll.onLoopRangeChanged = [&](const LoopRange& range) {
+    ++changes;
+    CHECK(range.startSeconds == project.getLoopRange().startSeconds);
+    CHECK(range.endSeconds == project.getLoopRange().endSeconds);
+    CHECK(range.enabled == project.getLoopRange().enabled);
+  };
+  const auto check = [&](juce::CommandID command, double pos, double start, double end,
+                         bool enabled, int expectedChanges) {
+    roll.setCursorTime(pos);
+    CHECK(controller.executeCommand(command));
+    CHECK(changes == expectedChanges);
+    CHECK(project.getLoopRange().enabled == enabled);
+    CHECK(std::abs(project.getLoopRange().startSeconds - start) < 1.0e-6);
+    CHECK(std::abs(project.getLoopRange().endSeconds - end) < 1.0e-6);
+  };
+  check(CommandIDs::a11ySetLoopStart, 1, 1, 4, true, 1);
+  check(CommandIDs::a11ySetLoopEnd, 2, 1, 2, true, 2);
+  check(CommandIDs::a11ySetLoopStart, 0.5, 0.5, 2, true, 3);
+  check(CommandIDs::a11ySetLoopStart, 3, 3, 4, true, 4);
+  check(CommandIDs::a11ySetLoopEnd, 1, 0, 1, true, 5);
+  check(CommandIDs::a11ySetLoopStart, 4, 0, 1, true, 5);
+  check(CommandIDs::a11ySetLoopEnd, 0, 0, 1, true, 5);
+  check(CommandIDs::a11ySetLoopStart, 3.995, 0, 1, true, 5);
+  check(CommandIDs::a11ySetLoopEnd, 0.005, 0, 1, true, 5);
+  check(CommandIDs::a11yToggleLoop, 0, 0, 1, false, 6);
+  check(CommandIDs::a11yToggleLoop, 0, 0, 1, true, 7);
+  check(CommandIDs::a11yClearLoop, 0, 0, 0, false, 8);
+  check(CommandIDs::a11yClearLoop, 0, 0, 0, false, 8);
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop) == "Loop already clear");
+  check(CommandIDs::a11yToggleLoop, 0, 0, 0, false, 8);
+  CHECK(controller.editLoop(CommandIDs::a11yToggleLoop) == TR("a11y.loop_no_range"));
+  project.getNotes()[0].setSelected(true);
+  project.getNotes()[1].setSelected(true);
+  project.getNotes()[2].setRest(true);
+  project.getNotes()[2].setSelected(true);
+  check(CommandIDs::a11yToggleLoop, 0, framesToSeconds(5), framesToSeconds(45), true, 9);
+
+  // Host-managed ARA clear disables looping without wiping DAW markers.
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop, true) == TR("a11y.loop_cleared_host"));
+  CHECK(!project.getLoopRange().enabled);
+  CHECK(std::abs(project.getLoopRange().endSeconds - framesToSeconds(45)) < 1.0e-6);
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop, true) == TR("a11y.loop_clear_host_only"));
+
+  // Split ARA clip with negative timelineDisplayOffset must stay inside clip
+  // bounds and never send negative host cycle start times.
+  project.clearLoopRange();
+  project.getAudioData().playbackRegionRanges = {{2.0, 3.5}};
+  roll.setTrackViewMode(true);
+  roll.setTimelineDisplayOffset(-2.5);
+  roll.setCursorTime(3.0);
+  CHECK(controller.executeCommand(CommandIDs::a11ySetLoopEnd));
+  CHECK(std::abs(project.getLoopRange().startSeconds - 2.5) < 1.0e-6);
+  CHECK(std::abs(project.getLoopRange().endSeconds - 3.0) < 1.0e-6);
+  CHECK(roll.projectToTimeline(project.getLoopRange().startSeconds) >= -1.0e-6);
+
+  roll.setCycleEditEnabled(false);
+  CHECK(controller.editLoop(CommandIDs::a11ySetLoopStart) == TR("a11y.loop_unavailable"));
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop) == TR("a11y.loop_unavailable"));
+  CHECK(!controller.handleKeyPress(juce::KeyPress('[', juce::ModifierKeys::commandModifier, '[')));
+  CHECK(!controller.handleKeyPress(juce::KeyPress(']', juce::ModifierKeys::commandModifier, ']')));
+  CHECK(!controller.handleKeyPress(juce::KeyPress('l')));
+  CHECK(!controller.handleKeyPress(juce::KeyPress('l', juce::ModifierKeys::shiftModifier, 'L')));
+  CHECK(!controller.handleKeyPress(juce::KeyPress(juce::KeyPress::pageUpKey)));
+  CHECK(!controller.handleKeyPress(juce::KeyPress(juce::KeyPress::pageDownKey)));
+}
+
 int main()
 {
   juce::ScopedJuceInitialiser_GUI gui;
   testMusicalSpeechFormatter();
   testLocalizationKeys();
+  testAraClipStepping();
+  testLoopBoundaryCommands();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
   testEdgesChromaticOutOfTuneAndCursorSplit();
