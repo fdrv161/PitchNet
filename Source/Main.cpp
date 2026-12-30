@@ -199,9 +199,7 @@ public:
           if (peer == nullptr || !peer->isFocused())
             return;
 
-          auto *focused = juce::Component::getCurrentlyFocusedComponent();
-          if (focused == nullptr || focused == safeWindow.getComponent())
-            safeWindow->focusInitialControl();
+          safeWindow->focusInitialControl();
         });
       }
       LOG("MainWindow created and visible");

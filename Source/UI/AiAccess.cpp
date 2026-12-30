@@ -253,8 +253,15 @@ juce::String AiAccessPanel::getSetup(App app, const juce::File& executable)
 
 void AiAccessPanel::setAllowed(bool shouldBeAllowed)
 {
+    const bool changed = (allowed != shouldBeAllowed);
     allowed = shouldBeAllowed;
     rebuild();
+
+    if (changed && allowSwitch != nullptr)
+    {
+        if (auto* handler = allowSwitch->getAccessibilityHandler())
+            handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+    }
 }
 
 void AiAccessPanel::visibilityChanged()
@@ -279,9 +286,20 @@ void AiAccessPanel::selectApp(App newApp)
 
 bool AiAccessPanel::keyPressed(const juce::KeyPress& key)
 {
-    if (key != juce::KeyPress::escapeKey || !onClose)
+    if (key == juce::KeyPress::escapeKey && onClose)
+    {
+        onClose();
+        return true;
+    }
+
+    const auto modifiers = key.getModifiers();
+    if (key.isKeyCode(juce::KeyPress::tabKey) || key.isKeyCode(juce::KeyPress::F6Key) ||
+        key.isKeyCode(juce::KeyPress::returnKey) || key.isKeyCode(juce::KeyPress::spaceKey) ||
+        modifiers.isCommandDown() || modifiers.isCtrlDown() || modifiers.isAltDown())
         return false;
-    onClose();
+
+    // Absorb unused unmodified keys (letters, digits, Delete/Backspace/Page keys)
+    // so editor shortcuts do not leak through while the AI Access panel is open.
     return true;
 }
 

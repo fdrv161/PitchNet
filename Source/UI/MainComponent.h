@@ -600,6 +600,8 @@ private:
   juce::MenuBarComponent menuBar;
 #if JUCE_MAC
   juce::PopupMenu macExtraAppleMenuItems;
+#else
+  juce::Component::SafePointer<juce::Component> preMenuFocusComponent;
 #endif
   ToolbarComponent toolbar;
   WorkspaceComponent workspace;

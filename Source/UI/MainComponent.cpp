@@ -924,6 +924,68 @@ MainComponent::MainComponent(bool enableAudioDevice)
 #else
   if (!isPluginMode() && menuHandler)
   {
+    menuHandler->setOnMenuOpening([this](const juce::String& menuName) {
+      menuBarLookAndFeel.setActiveMenuTitle(menuName);
+    });
+    menuHandler->setOnMenuBarActivated([this](bool isActive) {
+      if (isActive)
+        return;
+
+      menuBarLookAndFeel.setSelectFirstItemOnOpen(false);
+      menuBarLookAndFeel.setActiveMenuTitle({});
+      auto restoreTarget = preMenuFocusComponent;
+      preMenuFocusComponent = nullptr;
+      if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        return;
+
+      juce::Component::SafePointer<MainComponent> safeThis(this);
+      // Wait until the popup window is torn down.
+      juce::Timer::callAfterDelay(50, [safeThis, restoreTarget]() {
+        if (safeThis == nullptr ||
+            !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
+            !juce::Process::isForegroundProcess() ||
+            safeThis->isCurrentlyBlockedByAnotherModalComponent() ||
+            juce::Component::getNumCurrentlyModalComponents() > 0)
+          return;
+
+        auto *peer = safeThis->getPeer();
+        if (peer == nullptr || !peer->isFocused())
+          return;
+
+        if ((safeThis->settingsOverlay != nullptr && safeThis->settingsOverlay->isVisible()) ||
+            (safeThis->shortcutsOverlay != nullptr && safeThis->shortcutsOverlay->isVisible()) ||
+            safeThis->pianoRollView.isAiAccessPanelOpen())
+          return;
+
+        auto *target = restoreTarget.getComponent();
+        if (target == nullptr || !target->isShowing() || !target->isEnabled() ||
+            target == &safeThis->menuBar || safeThis->menuBar.isParentOf(target))
+          target = safeThis->pianoRoll.isShowing() ? &safeThis->pianoRoll : nullptr;
+        if (target == nullptr)
+          return;
+
+        auto *current = juce::Component::getCurrentlyFocusedComponent();
+        if (current != nullptr && current != target && current != safeThis.getComponent() &&
+            current != safeThis->getTopLevelComponent() && current != &safeThis->menuBar &&
+            !safeThis->menuBar.isParentOf(current))
+          return;
+
+        if (target->hasKeyboardFocus(false))
+        {
+          if (auto *handler = target->getAccessibilityHandler())
+          {
+            handler->giveAwayFocus();
+            handler->grabFocus();
+          }
+        }
+        else
+        {
+          target->grabKeyboardFocus();
+          if (auto *handler = target->getAccessibilityHandler(); handler != nullptr && !handler->hasFocus(false))
+            handler->grabFocus();
+        }
+      });
+    });
     menuBar.setModel(menuHandler.get());
     menuBar.setLookAndFeel(&menuBarLookAndFeel);
     addAndMakeVisible(menuBar);
@@ -1900,6 +1962,8 @@ MainComponent::~MainComponent()
 #else
   if (!isPluginMode() && menuHandler)
   {
+    menuHandler->setOnMenuBarActivated(nullptr);
+    menuHandler->setOnMenuOpening(nullptr);
     menuBar.setModel(nullptr);
     menuBar.setLookAndFeel(nullptr);
   }
@@ -2196,8 +2260,39 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
 
 void MainComponent::focusInitialControl()
 {
-  if (pianoRoll.isShowing())
+  if (!pianoRoll.isShowing() || juce::Component::getNumCurrentlyModalComponents() > 0 ||
+      (settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
+      (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()) ||
+      pianoRollView.isAiAccessPanelOpen())
+    return;
+
+  auto *focused = juce::Component::getCurrentlyFocusedComponent();
+  if (focused != nullptr && focused != this && focused != getTopLevelComponent() &&
+      focused != &pianoRoll)
+    return;
+
+  syncAccessibilityCommandRegistration();
+  const bool screenReaderActive = AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive();
+  if (pianoRoll.hasKeyboardFocus(false))
+  {
+    if (screenReaderActive)
+    {
+      if (auto *handler = pianoRoll.getAccessibilityHandler())
+      {
+        handler->giveAwayFocus();
+        handler->grabFocus();
+      }
+    }
+  }
+  else
+  {
     pianoRoll.grabKeyboardFocus();
+    if (screenReaderActive)
+    {
+      if (auto *handler = pianoRoll.getAccessibilityHandler(); handler != nullptr && !handler->hasFocus(false))
+        handler->grabFocus();
+    }
+  }
 }
 
 void MainComponent::cycleLandmarkFocus(bool reverse)
@@ -2205,8 +2300,6 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
   pianoRoll.flushPendingAccessibilityCommit();
   auto *focused = juce::Component::getCurrentlyFocusedComponent();
   const bool wasInAiAccessPanel = pianoRollView.isAiAccessPanelOpen();
-  if (wasInAiAccessPanel)
-    pianoRollView.closeAiAccessPanel();
 
   struct Landmark
   {
@@ -2275,6 +2368,9 @@ void MainComponent::cycleLandmarkFocus(bool reverse)
     // Queue the panel name so it does not interrupt the newly focused control.
     AccessibilityUI::ScreenReaderAnnouncer::announce(pianoRoll, target.label, false);
   }
+
+  if (wasInAiAccessPanel)
+    pianoRollView.closeAiAccessPanel();
 }
 
 juce::String MainComponent::projectSaveSnapshot() const
@@ -6557,6 +6653,9 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
         (settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
         (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()))
       return false;
+    preMenuFocusComponent = juce::Component::getCurrentlyFocusedComponent();
+    menuBarLookAndFeel.setSelectFirstItemOnOpen(true);
+    menuBarLookAndFeel.setActiveMenuTitle(TR(info.commandID == CommandIDs::openFileMenu ? "menu.file" : "menu.edit"));
     menuBar.showMenu(info.commandID == CommandIDs::openFileMenu ? 0 : 1);
     return true;
 #endif
