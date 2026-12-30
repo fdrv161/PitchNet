@@ -609,5 +609,10 @@
   "a11y.ref.interval_m7": "7.ª menor",
   "a11y.ref.interval_M7": "7.ª mayor",
   "a11y.ref.interval_octave": "octava",
-  "a11y.ref.ms_short": "{sign}{ms} ms"
+  "a11y.ref.ms_short": "{sign}{ms} ms",
+  "a11y.on": "Activado",
+  "a11y.off": "Desactivado",
+  "a11y.tool_hint_split": "Pulsa K para dividir, Shift+K para fusionar",
+  "a11y.tool_hint_pitch_drawing": "Herramienta de dibujo de tono con ratón",
+  "a11y.tool_hint_timing": "Pulsa Alt+3 para inicio de nota, Alt+5 para duración, o Coma y Punto para cambiar de propiedad"
 }
