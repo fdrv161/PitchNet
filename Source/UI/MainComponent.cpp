@@ -978,7 +978,9 @@ MainComponent::MainComponent(bool enableAudioDevice)
             !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
             !juce::Process::isForegroundProcess() ||
             safeThis->isCurrentlyBlockedByAnotherModalComponent() ||
-            juce::Component::getNumCurrentlyModalComponents() > 0)
+            juce::Component::getNumCurrentlyModalComponents() > 0 ||
+            safeThis->fileChooser != nullptr || QuantizePitchDialog::isPopupOpen() ||
+            safeThis->analysisProgressPopup.isVisible())
           return;
 
         auto *peer = safeThis->getPeer();
@@ -2247,6 +2249,7 @@ bool MainComponent::focusInitialAccessibilityTarget()
 {
   if (juce::Component::getNumCurrentlyModalComponents() > 0 ||
       fileChooser != nullptr ||
+      pianoRollView.isAiAccessPanelOpen() || QuantizePitchDialog::isPopupOpen() ||
       isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
     return false;
 
@@ -2268,6 +2271,7 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
 {
   if (juce::Component::getNumCurrentlyModalComponents() > 0 ||
       fileChooser != nullptr ||
+      pianoRollView.isAiAccessPanelOpen() || QuantizePitchDialog::isPopupOpen() ||
       isEditorOverlayVisible(settingsOverlay.get(), shortcutsOverlay.get(), analysisProgressPopup))
     return false;
 
@@ -2296,6 +2300,7 @@ bool MainComponent::keyPressed(const juce::KeyPress &key)
 void MainComponent::focusInitialControl()
 {
   if (!pianoRoll.isShowing() || juce::Component::getNumCurrentlyModalComponents() > 0 ||
+      fileChooser != nullptr || QuantizePitchDialog::isPopupOpen() || analysisProgressPopup.isVisible() ||
       (settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
       (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible()) ||
       pianoRollView.isAiAccessPanelOpen())
