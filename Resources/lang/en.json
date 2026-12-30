@@ -420,6 +420,7 @@
   "a11y.prop.note_start": "Note Start",
   "a11y.prop.note_end": "Note End",
   "a11y.prop.note_duration": "Note Duration",
+  "a11y.prop.note_position": "Note Position",
   "a11y.prop.smooth_left": "Left Smooth",
   "a11y.prop.smooth_right": "Right Smooth",
   "a11y.frames": "{count} frames",

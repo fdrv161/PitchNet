@@ -453,5 +453,6 @@
   "a11y.ref.extends_further": "referência continua {ms} ms além",
   "a11y.ref.started_earlier": "referência começou {ms} ms antes",
   "a11y.no_edits_to_restore": "Nenhuma edição para restaurar",
-  "a11y.chord_lane_hidden": "A faixa de acordes está oculta"
+  "a11y.chord_lane_hidden": "A faixa de acordes está oculta",
+  "a11y.prop.note_position": "Posição da nota"
 }

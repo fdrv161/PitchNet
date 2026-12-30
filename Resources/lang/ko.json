@@ -451,5 +451,6 @@
   "a11y.ref.extends_further": "레퍼런스가 {ms} ms 더 이어짐",
   "a11y.ref.started_earlier": "레퍼런스가 {ms} ms 먼저 시작됨",
   "a11y.no_edits_to_restore": "복원할 편집이 없습니다",
-  "a11y.chord_lane_hidden": "코드 트랙이 숨겨져 있습니다"
+  "a11y.chord_lane_hidden": "코드 트랙이 숨겨져 있습니다",
+  "a11y.prop.note_position": "음표 위치"
 }

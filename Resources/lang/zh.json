@@ -456,5 +456,6 @@
   "a11y.ref.extends_further": "参考音符继续延伸 {ms} 毫秒",
   "a11y.ref.started_earlier": "参考音符提前 {ms} 毫秒开始",
   "a11y.no_edits_to_restore": "没有可恢复的编辑",
-  "a11y.chord_lane_hidden": "和弦轨已隐藏"
+  "a11y.chord_lane_hidden": "和弦轨已隐藏",
+  "a11y.prop.note_position": "音符位置"
 }

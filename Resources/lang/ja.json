@@ -451,5 +451,6 @@
   "a11y.ref.extends_further": "リファレンスがさらに {ms} ms 継続",
   "a11y.ref.started_earlier": "リファレンスが {ms} ms 早く開始",
   "a11y.no_edits_to_restore": "元に戻せる編集がありません",
-  "a11y.chord_lane_hidden": "コードトラックは非表示です"
+  "a11y.chord_lane_hidden": "コードトラックは非表示です",
+  "a11y.prop.note_position": "ノート位置"
 }

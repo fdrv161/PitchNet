@@ -431,6 +431,172 @@ static void testMouseDownFlushAndPolySelectionGuard()
   }
 }
 
+static void testStage2EditingParity()
+{
+  auto& localization = Localization::getInstance();
+  localization.setLanguage("en");
+  CHECK(TR("a11y.prop.note_position") == "Note Position");
+  localization.setLanguage("ru");
+  const auto russianPosition = TR("a11y.prop.note_position");
+  CHECK(russianPosition.isNotEmpty() && russianPosition != "Note Position");
+  CHECK(russianPosition != "a11y.prop.note_position");
+  localization.setLanguage("en");
+
+  Project project;
+  project.setPitchReferenceHz(440);
+  project.setDoubleClickSnapMode(DoubleClickSnapMode::PitchCenter);
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().f0.assign(100, 440.0f);
+  project.getAudioData().basePitch.assign(100, 60.25f);
+  project.getAudioData().deltaPitch.assign(100, 0.0f);
+  project.getAudioData().melSpectrogram.resize(100);
+  project.getAudioData().segmentChunkRanges = {{25, 55}};
+  project.addNote(Note(30, 50, 60.25f));
+
+  PitchUndoManager history;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+
+  const auto getNote = [&]() -> Note& { return project.getNotes().front(); };
+  CHECK(getNote().isSelected());
+  const int start = getNote().getStartFrame();
+  const int end = getNote().getEndFrame();
+  const juce::KeyPress enter(juce::KeyPress::returnKey);
+  const juce::KeyPress ctrlUp(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
+  const juce::KeyPress ctrlDown(juce::KeyPress::downKey, juce::ModifierKeys::ctrlModifier, 0);
+  const auto undo = [&]
+  {
+    CHECK(history.canUndo());
+    history.undo();
+  };
+
+  CHECK(controller->executeCommand(CommandIDs::a11yPropNoteDuration));
+  // Use the command bound to period to advance from Duration to Position.
+  CHECK(controller->executeCommand(CommandIDs::a11yNextProperty));
+  CHECK(!controller->handleKeyPress(enter));
+  CHECK(controller->handleKeyPress(ctrlUp));
+  const int delta = getNote().getStartFrame() - start;
+  CHECK(delta > 0);
+  CHECK(getNote().getEndFrame() == end + delta);
+  CHECK(controller->handleKeyPress(ctrlDown));
+  CHECK(getNote().getStartFrame() == start);
+  CHECK(getNote().getEndFrame() == end);
+  undo();
+  CHECK(getNote().getStartFrame() == start + delta);
+  CHECK(getNote().getEndFrame() == end + delta);
+  undo();
+  CHECK(getNote().getStartFrame() == start);
+  CHECK(getNote().getEndFrame() == end);
+
+  const auto checkToggle = [&](auto getter, auto off, auto on)
+  {
+    CHECK((getNote().*getter)() == off);
+    CHECK(controller->handleKeyPress(enter));
+    CHECK((getNote().*getter)() == on);
+    CHECK(controller->handleKeyPress(enter));
+    CHECK((getNote().*getter)() == off);
+    undo();
+    CHECK((getNote().*getter)() == on);
+    undo();
+    CHECK((getNote().*getter)() == off);
+  };
+
+  getNote().setVibrato(0.0f);
+  CHECK(controller->executeCommand(CommandIDs::a11yPropVibrato));
+  CHECK(!controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::returnKey, juce::ModifierKeys::shiftModifier, 0)));
+  checkToggle(&Note::getVibrato, 0.0f, 1.0f);
+
+  getNote().setPitchDrift(0.0f);
+  CHECK(controller->executeCommand(CommandIDs::a11yPropPitchDrift));
+  checkToggle(&Note::getPitchDrift, 0.0f, 1.0f);
+
+  CHECK(controller->executeCommand(CommandIDs::a11yPropSibilantBalance));
+  checkToggle(&Note::getSibilantBalance, 0.0f, -1.0f);
+
+  // Cycle backward from Pitch through Smooth Right to Smooth Left.
+  CHECK(controller->executeCommand(CommandIDs::a11yPropPitch));
+  CHECK(controller->executeCommand(CommandIDs::a11yPrevProperty));
+  CHECK(controller->executeCommand(CommandIDs::a11yPrevProperty));
+  checkToggle(&Note::getSmoothLeftFrames, 0, 1);
+
+  CHECK(controller->executeCommand(CommandIDs::a11yPropSibilantBalance));
+  CHECK(controller->executeCommand(CommandIDs::a11yNextProperty));
+  getNote().setTiltLeft(1.0f);
+  CHECK(controller->handleKeyPress(enter));
+  CHECK(getNote().getTiltLeft() == 0.0f);
+  CHECK(std::abs(getNote().getMidiNote() - 59.75f) < 1.0e-4f);
+  undo();
+  CHECK(getNote().getTiltLeft() == 1.0f);
+  CHECK(std::abs(getNote().getMidiNote() - 60.25f) < 1.0e-4f);
+
+  CHECK(controller->executeCommand(CommandIDs::a11yPropPitch));
+  CHECK(controller->handleKeyPress(enter));
+  CHECK(std::abs(getNote().getAdjustedMidiNote() - 60.0f) < 1.0e-4f);
+  undo();
+  CHECK(std::abs(getNote().getAdjustedMidiNote() - 60.25f) < 1.0e-4f);
+
+  // Polyphonic NoteDuration stretches end only, while NotePosition shifts both edges.
+  auto analysis = std::make_shared<polyphonic::Analysis>();
+  analysis->params.sampleRate = 44100.0;
+  analysis->params.hop = 441;
+  analysis->numFrames = 100;
+  analysis->numSamples = 44100;
+  polyphonic::Note polyNote;
+  polyNote.id = 0;
+  polyNote.startFrame = 20;
+  polyNote.endFrame = 60;
+  polyNote.active = true;
+  polyNote.f0.assign(40, 440.0f);
+  analysis->notes.push_back(std::move(polyNote));
+  analysis->masks.resize(1);
+  auto take = std::make_shared<PolyphonicTake>();
+  take->analysis = analysis;
+  take->sourceRate = 44100.0;
+  take->source.setSize(1, 44100);
+  take->source.clear();
+
+  Project polyProject;
+  polyProject.getAudioData().sampleRate = 44100;
+  polyProject.getAudioData().waveform.setSize(1, 44100);
+  polyProject.getAudioData().waveform.clear();
+  polyProject.setPolyphonicTake(take);
+  polyProject.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  PianoRollComponent polyRoll;
+  polyRoll.setSize(800, 400);
+  polyRoll.setProject(&polyProject);
+  auto* polyController = polyRoll.getAccessibilityController();
+  CHECK(polyController != nullptr && polyRoll.isPolyphonicActive());
+  CHECK(polyController->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+  const auto beforePoly = polyRoll.getPolyphonicLayer().getNoteInfo(0);
+  CHECK(beforePoly.has_value());
+
+  CHECK(polyController->executeCommand(CommandIDs::a11yPropNoteDuration));
+  CHECK(polyController->handleKeyPress(ctrlUp));
+  const auto afterDur = polyRoll.getPolyphonicLayer().getNoteInfo(0);
+  CHECK(afterDur.has_value());
+  CHECK(std::abs(afterDur->startSeconds - beforePoly->startSeconds) < 1.0e-4);
+  CHECK(afterDur->endSeconds > beforePoly->endSeconds + 0.005);
+
+  CHECK(polyController->executeCommand(CommandIDs::a11yNextProperty));
+  CHECK(polyController->handleKeyPress(ctrlUp));
+  const auto afterPos = polyRoll.getPolyphonicLayer().getNoteInfo(0);
+  CHECK(afterPos.has_value());
+  CHECK(afterPos->startSeconds > afterDur->startSeconds + 0.005);
+  CHECK(std::abs((afterPos->endSeconds - afterPos->startSeconds) -
+                 (afterDur->endSeconds - afterDur->startSeconds)) < 1.0e-4);
+
+  // Enter quick-snap stays disabled in Polyphonic Note Assignment Mode.
+  polyRoll.setPolyphonicAssignmentMode(true);
+  CHECK(polyController->executeCommand(CommandIDs::a11yPropPitch));
+  CHECK(!polyController->handleKeyPress(enter));
+}
+
 static void testEdgesChromaticOutOfTuneAndCursorSplit()
 {
   Project project;
@@ -1205,6 +1371,7 @@ int main()
   testStage1UiAccessibilityPolish();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
+  testStage2EditingParity();
   testEdgesChromaticOutOfTuneAndCursorSplit();
   testReferenceMismatchNavigationAndSplit();
   testReferenceTimingAndSpeech();
