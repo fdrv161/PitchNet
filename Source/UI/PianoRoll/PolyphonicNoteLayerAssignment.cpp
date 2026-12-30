@@ -655,45 +655,53 @@ PolyphonicNoteLayer::AssignmentAudition PolyphonicNoteLayer::getAssignmentAuditi
   if (!assignmentMode || !builtFor || (drag != Drag::assign && drag != Drag::listen) ||
       pressedNote < 0 || pressedNote >= static_cast<int>(builtFor->notes.size()))
     return out;
-  const auto toneOf = [&](int note, float ratio) {
-    const auto &n = builtFor->notes[static_cast<size_t>(note)];
-    out.startFrame = n.startFrame;
-    out.f0 = n.f0;
-    for (auto &f : out.f0)
-      f *= ratio;
-    const auto *shape = n.active ? shapeFor(note)
-                        : candidateIndex[static_cast<size_t>(note)] >= 0
-                            ? &candidateShapes[static_cast<size_t>(candidateIndex[static_cast<size_t>(note)])]
-                            : nullptr;
-    if (shape != nullptr)
-      out.level = shape->level;
-  };
-  out.note = pressedNote;
   if (drag == Drag::listen)
-  {
-    out.candidate = pressedNote;
-    toneOf(pressedNote, 1.0f);
-    return out;
-  }
-  if (assignTarget.candidate >= 0)
-  {
-    out.candidate = assignTarget.candidate;
-    toneOf(assignTarget.candidate, 1.0f);
-    return out;
-  }
-  if (assignTarget.ratio > 0.0f)
-  {
-    out.ratio = assignTarget.ratio;
-    toneOf(pressedNote, assignTarget.ratio);
-    return out;
-  }
+    return assignmentTone(pressedNote, pressedNote, 0.0f);
+  if (assignTarget.valid())
+    return assignmentTone(pressedNote, assignTarget.candidate, assignTarget.ratio);
+  out.note = pressedNote;
   // The note as it is: its own sound once its masks exist.
   const bool masks = pressedNote < static_cast<int>(builtFor->masks.size()) &&
                      !builtFor->masks[static_cast<size_t>(pressedNote)].partials.empty();
   out.separated = masks;
   if (!masks)
-    toneOf(pressedNote, 1.0f);
+    return assignmentTone(pressedNote, -1, 0.0f);
   return out;
+}
+
+PolyphonicNoteLayer::AssignmentAudition PolyphonicNoteLayer::assignmentTone(
+    int key, int candidate, float ratio) const
+{
+  AssignmentAudition out;
+  out.note = key;
+  out.candidate = candidate;
+  out.ratio = ratio;
+  const int source = candidate >= 0 ? candidate : key;
+  const auto &n = builtFor->notes[static_cast<size_t>(source)];
+  out.startFrame = n.startFrame;
+  out.f0 = n.f0;
+  if (ratio > 0.0f)
+    for (auto &f : out.f0)
+      f *= ratio;
+  const auto *shape = shapeFor(source);
+  if (candidate >= 0)
+  {
+    const int idx = candidateIndex[static_cast<size_t>(source)];
+    if (idx >= 0)
+      shape = &candidateShapes[static_cast<size_t>(idx)];
+  }
+  if (shape != nullptr)
+    out.level = shape->level;
+  return out;
+}
+
+std::optional<PolyphonicNoteLayer::AssignmentAudition>
+PolyphonicNoteLayer::getToneAuditionForKey(int key) const
+{
+  const auto info = getNoteInfo(key);
+  if (!assignmentMode || !info)
+    return std::nullopt;
+  return assignmentTone(key, info->isCandidate ? key : -1, 0.0f);
 }
 
 void PolyphonicNoteLayer::assignmentMouseUp()
@@ -707,6 +715,11 @@ void PolyphonicNoteLayer::assignmentMouseUp()
   if (!moved || !target.valid() || !builtFor)
     return; // dropped where nothing plausible is: it springs back
 
+  applyAssignmentTarget(note, target);
+}
+
+void PolyphonicNoteLayer::applyAssignmentTarget(int note, const AssignTarget &target)
+{
   auto notes = builtFor->notes;
   auto &n = notes[static_cast<size_t>(note)];
   if (target.candidate >= 0)
@@ -717,9 +730,14 @@ void PolyphonicNoteLayer::assignmentMouseUp()
     c.parent = -1;
     n.active = false;
     n.parent = target.candidate;
-    selection = {target.candidate};
-    selectionChanged();
     commitAssignment(std::move(notes), "Assign Note to Candidate");
+    rebuildIfNeeded();
+    if (builtFor && target.candidate < static_cast<int>(builtFor->notes.size()) &&
+        builtFor->notes[static_cast<size_t>(target.candidate)].active)
+    {
+      selection = {target.candidate};
+      selectionChanged();
+    }
     return;
   }
   for (auto &f : n.f0)
@@ -734,22 +752,108 @@ bool PolyphonicNoteLayer::assignmentDoubleClick(float worldX, float worldY)
   if (splitTool)
     return true; // each click of it split or merged already
   const int hit = assignmentHitAt(worldX, worldY);
-  if (hit < 0 || !builtFor)
+  return toggleAssignmentNoteActive(hit);
+}
+
+bool PolyphonicNoteLayer::toggleAssignmentNoteActive(int hit)
+{
+  if (!assignmentMode || !onAssignmentCommitted || hit < 0 || !getNoteInfo(hit))
     return false;
   auto notes = builtFor->notes;
   auto &n = notes[static_cast<size_t>(hit)];
   n.active = !n.active;
   if (n.active)
-  {
     n.parent = -1;
-    selection = {hit};
-  }
-  else
+  const bool active = n.active;
+  commitAssignment(std::move(notes), active ? "Activate Note" : "Deactivate Note");
+  rebuildIfNeeded();
+  if (builtFor && hit < static_cast<int>(builtFor->notes.size()) &&
+      builtFor->notes[static_cast<size_t>(hit)].active == active)
   {
-    selection.erase(hit);
+    if (active)
+      selection = {hit};
+    else
+      selection.erase(hit);
+    selectionChanged();
   }
-  selectionChanged();
-  commitAssignment(std::move(notes), n.active ? "Activate Note" : "Deactivate Note");
+  return true;
+}
+
+std::vector<PolyphonicNoteLayer::AssignmentTargetOption>
+PolyphonicNoteLayer::getAssignmentTargetsForNote(int key) const
+{
+  std::vector<AssignmentTargetOption> targets;
+  const auto info = getNoteInfo(key);
+  if (!assignmentMode || !info || info->isCandidate)
+    return targets;
+  for (size_t i = 0; i < candidateShapes.size(); ++i)
+  {
+    const auto &c = candidateShapes[i];
+    if (candidateVisible[i] && harmonicallyRelated(key, c.note))
+      targets.push_back({c.note, 0.0f, c.medianMidi});
+  }
+  for (float ratio : kRatios)
+  {
+    const float midi = info->midi + semitonesOf(ratio);
+    if (midi >= MIN_MIDI_NOTE && midi <= MAX_MIDI_NOTE &&
+        std::none_of(targets.begin(), targets.end(), [midi](const auto &t) {
+          return std::abs(t.midi - midi) < kDuplicateSemitones;
+        }))
+      targets.push_back({-1, ratio, midi});
+  }
+  std::sort(targets.begin(), targets.end(), [](const auto &a, const auto &b) { return a.midi < b.midi; });
+  return targets;
+}
+
+bool PolyphonicNoteLayer::reassignNoteToTarget(int key, const AssignmentTargetOption &target)
+{
+  if (drag != Drag::none || !onAssignmentCommitted)
+    return false;
+  for (const auto &option : getAssignmentTargetsForNote(key))
+    if (option.candidate == target.candidate && option.ratio == target.ratio)
+    {
+      applyAssignmentTarget(key, option);
+      return true;
+    }
+  return false;
+}
+
+bool PolyphonicNoteLayer::splitAssignmentNoteAt(int key, double projectSeconds)
+{
+  const auto info = getNoteInfo(key);
+  if (!assignmentMode || !info || info->isCandidate || drag != Drag::none || !onAssignmentCommitted)
+    return false;
+  const auto &n = builtFor->notes[static_cast<size_t>(key)];
+  int frame = static_cast<int>(std::lround(projectSeconds / secondsPerFrame()));
+  if (!polyphonicassignment::canSplit(*builtFor, key, frame))
+    frame = n.startFrame + n.numFrames() / 2;
+  if (!polyphonicassignment::canSplit(*builtFor, key, frame))
+    return false;
+  commitSeparation(polyphonicassignment::split(*project->getPolyphonicTake(), project->getPolyphonicEdits(),
+                                              key, frame), "Split Note");
+  rebuildIfNeeded();
+  return true;
+}
+
+bool PolyphonicNoteLayer::mergeAssignmentNoteWithPartner(int key)
+{
+  const auto info = getNoteInfo(key);
+  if (!assignmentMode || !info || info->isCandidate || drag != Drag::none || !onAssignmentCommitted)
+    return false;
+  int second = key;
+  const int nextFrame = builtFor->notes[static_cast<size_t>(key)].endFrame + 1;
+  for (const auto &shape : shapes)
+    if (shape.firstFrame == nextFrame && polyphonicassignment::mergePartner(*builtFor, shape.note) == key)
+    {
+      second = shape.note;
+      break;
+    }
+  const int first = polyphonicassignment::mergePartner(*builtFor, second);
+  if (first < 0)
+    return false;
+  commitSeparation(polyphonicassignment::merge(*project->getPolyphonicTake(), project->getPolyphonicEdits(),
+                                              first, second), "Merge Notes");
+  rebuildIfNeeded();
   return true;
 }
 

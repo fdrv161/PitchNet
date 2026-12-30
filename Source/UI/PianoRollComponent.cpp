@@ -5691,6 +5691,15 @@ void PianoRollComponent::layOutChordEditor()
   chordEditor->setBounds(area.getSmallestIntegerContainer());
 }
 
+void PianoRollComponent::setPolyphonicAssignmentMode(bool enabled)
+{
+  flushPendingAccessibilityCommit();
+  polyphonicLayer->setAssignmentMode(enabled);
+  if (accessibilityController)
+    accessibilityController->onPolyphonicAssignmentModeChanged(enabled);
+  repaint();
+}
+
 void PianoRollComponent::closeChordEditor(bool refocus)
 {
   if (chordEditor == nullptr || !chordEditor->isVisible())

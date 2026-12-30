@@ -347,6 +347,10 @@ private:
   // sound, or a tone along the pitch of a held candidate or of where a
   // dragged note would snap (PolyphonicNoteLayer::getAssignmentAudition).
   void auditionAssignment();
+  void auditionAssignmentKeyFromKeyboard(int key);
+  void playAssignment(const PolyphonicNoteLayer::AssignmentAudition &audition);
+  unsigned assignmentPreviewGeneration = 0;
+  bool keyboardAssignmentAuditionActive = false;
   // Live Audition of polyphonic notes: the selected notes are rendered once
   // (on selection, before any drag); a pitch drag then plays that render
   // resampled by the drag's shift, at once. Anything else (a stretch, other

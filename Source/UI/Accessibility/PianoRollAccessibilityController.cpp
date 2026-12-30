@@ -132,10 +132,24 @@ void PianoRollAccessibilityController::onProjectChanged()
     vocalFocusIndex_ = -1;
     polyAnchorOrderIndex_ = -1;
     polyFocusOrderIndex_ = -1;
+    focusedAssignmentKey_ = -1;
     focusedBreathKey_ = -1;
     breathNavigationMode_ = false;
     focusedChordIndex_ = -1;
     chordNavigationMode_ = false;
+}
+
+void PianoRollAccessibilityController::onPolyphonicAssignmentModeChanged(bool enabled)
+{
+    if (enabled)
+    {
+        chordNavigationMode_ = false;
+        focusedChordIndex_ = -1;
+    }
+    else
+    {
+        focusedAssignmentKey_ = -1;
+    }
 }
 
 void PianoRollAccessibilityController::timerCallback()
@@ -687,6 +701,16 @@ juce::String PianoRollAccessibilityController::getFocusSummaryString() const
     const int refHz = proj->getPitchReferenceHz();
     if (owner_.isPolyphonicActive())
     {
+        if (owner_.isPolyphonicAssignmentMode() && focusedAssignmentKey_ >= 0)
+        {
+            if (const auto info = owner_.getPolyphonicLayer().getNoteInfo(focusedAssignmentKey_))
+            {
+                const auto pitch = MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz);
+                const auto time = formatProjectSeconds(info->startSeconds);
+                return info->isCandidate ? TR("a11y.assignment_candidate_item").replace("{pitch}", pitch).replace("{time}", time)
+                                         : pitch + ", " + time;
+            }
+        }
         const auto ordered = owner_.getPolyphonicLayer().getOrderedNotesForNavigation();
         const auto& sel = owner_.getPolyphonicLayer().getSelection();
         if (ordered.empty())
@@ -838,15 +862,18 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
 
         case CommandIDs::a11yToggleChordMode:
             flushPendingCommit();
-            if (owner_.isChordLaneVisible())
+            if (!owner_.isChordLaneVisible())
+                return false;
+            if (owner_.isPolyphonicAssignmentMode())
             {
-                chordNavigationMode_ = !chordNavigationMode_;
-                focusedChordIndex_ = -1;
-                announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
-                                              : TR("a11y.chord_mode_off"));
+                announce(TR("a11y.leave_assignment_mode"));
                 return true;
             }
-            return false;
+            chordNavigationMode_ = !chordNavigationMode_;
+            focusedChordIndex_ = -1;
+            announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
+                                          : TR("a11y.chord_mode_off"));
+            return true;
 
         case CommandIDs::a11yPropPitch:           setPropertyMode(PropertyMode::Pitch); return true;
         case CommandIDs::a11yPropFinePitch:       setPropertyMode(PropertyMode::FinePitch); return true;
@@ -900,6 +927,14 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     const bool alt = mods.isAltDown();
     const bool shift = mods.isShiftDown();
     const int keyCode = key.getKeyCode();
+
+    if (owner_.isPolyphonicActive() && owner_.isPolyphonicAssignmentMode() && !alt)
+    {
+        if (!ctrl && !shift && keyCode == juce::KeyPress::returnKey)
+            return editAssignment(0);
+        if (ctrl && (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey))
+            return editAssignment(keyCode == juce::KeyPress::upKey ? 1 : -1);
+    }
 
     // Windows Applications / Menu key (0x5D) for Restore context menu
     if (!ctrl && !alt && keyCode == 0x5D)
@@ -1031,6 +1066,70 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     return false;
 }
 
+bool PianoRollAccessibilityController::editAssignment(int direction)
+{
+    flushPendingCommit();
+    auto& layer = owner_.getPolyphonicLayer();
+    const auto info = layer.getNoteInfo(focusedAssignmentKey_);
+    if (!info || (direction != 0 && info->isCandidate))
+    {
+        announce(TR(info ? "a11y.assignment_activate_first" : "param.no_selection"));
+        return true;
+    }
+    const int refHz = owner_.getProject()->getPitchReferenceHz();
+    if (direction == 0)
+    {
+        if (layer.toggleAssignmentNoteActive(info->key))
+            announce(TR(info->isCandidate ? "a11y.assignment_activated" : "a11y.assignment_deactivated")
+                         .replace("{pitch}", MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz)));
+        return true;
+    }
+    auto targets = layer.getAssignmentTargetsForNote(info->key);
+    if (direction < 0)
+        std::reverse(targets.begin(), targets.end());
+    for (const auto& target : targets)
+    {
+        if ((target.midi - info->midi) * direction <= 0.0f)
+            continue;
+        if (!layer.reassignNoteToTarget(info->key, target))
+            break;
+        const auto pitch = MusicalSpeechFormatter::formatPitchAndCents(target.midi, refHz);
+        if (target.candidate >= 0)
+        {
+            focusedAssignmentKey_ = target.candidate;
+            announce(TR("a11y.assignment_moved_candidate").replace("{pitch}", pitch));
+        }
+        else
+        {
+            const auto ratio = target.ratio > 1.0f ? "x" + juce::String(juce::roundToInt(target.ratio))
+                                                   : "/" + juce::String(juce::roundToInt(1.0f / target.ratio));
+            announce(TR("a11y.assignment_moved_harmonic").replace("{pitch}", pitch).replace("{ratio}", ratio));
+        }
+        return true;
+    }
+    announce(TR("a11y.assignment_no_target"));
+    return true;
+}
+
+bool PianoRollAccessibilityController::focusAssignmentItem(int key)
+{
+    auto& layer = owner_.getPolyphonicLayer();
+    if (const auto info = layer.getNoteInfo(key))
+    {
+        focusedAssignmentKey_ = key;
+        if (info->isCandidate)
+            layer.clearSelection();
+        else
+            layer.select(key, false);
+        ensureNoteVisibleInViewport(info->startSeconds, info->endSeconds, info->midi);
+        owner_.repaint();
+        if (autoPreviewOnNavigate_ && owner_.onAssignmentKeyAuditionRequested)
+            owner_.onAssignmentKeyAuditionRequested(key);
+        announce(getFocusSummaryString());
+    }
+    return true;
+}
+
 bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendSelection)
 {
     auto* proj = owner_.getProject();
@@ -1055,7 +1154,14 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
 
         const auto& currentSel = layer.getSelection();
         int curIdx = polyFocusOrderIndex_;
-        if (curIdx < 0 || curIdx >= static_cast<int>(ordered.size()) ||
+        if (layer.isAssignmentMode())
+        {
+            curIdx = -1;
+            for (size_t i = 0; i < ordered.size(); ++i)
+                if (ordered[i].key == focusedAssignmentKey_)
+                    curIdx = static_cast<int>(i);
+        }
+        else if (curIdx < 0 || curIdx >= static_cast<int>(ordered.size()) ||
             currentSel.count(ordered[static_cast<size_t>(curIdx)].key) == 0)
         {
             curIdx = -1;
@@ -1110,6 +1216,11 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
                 return true;
         }
 
+        if (layer.isAssignmentMode())
+        {
+            polyFocusOrderIndex_ = polyAnchorOrderIndex_ = nextIdx;
+            return focusAssignmentItem(ordered[static_cast<size_t>(nextIdx)].key);
+        }
         if (!extendSelection || polyAnchorOrderIndex_ < 0 ||
             polyAnchorOrderIndex_ >= static_cast<int>(ordered.size()))
         {
@@ -1285,6 +1396,8 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
         const int idx = toLast ? static_cast<int>(ordered.size()) - 1 : 0;
         polyAnchorOrderIndex_ = idx;
         polyFocusOrderIndex_ = idx;
+        if (layer.isAssignmentMode())
+            return focusAssignmentItem(ordered[static_cast<size_t>(idx)].key);
         layer.select(ordered[static_cast<size_t>(idx)].key, false);
         ensureNoteVisibleInViewport(ordered[static_cast<size_t>(idx)].startSeconds,
                                     ordered[static_cast<size_t>(idx)].endSeconds,
@@ -1730,6 +1843,8 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
             {
                 polyAnchorOrderIndex_ = idx;
                 polyFocusOrderIndex_ = idx;
+                if (layer.isAssignmentMode())
+                    return focusAssignmentItem(n.key);
                 layer.select(n.key, false);
                 ensureNoteVisibleInViewport(n.startSeconds, n.endSeconds, n.midi);
                 owner_.repaint();
@@ -1912,6 +2027,8 @@ bool PianoRollAccessibilityController::navigatePolyphonicChordGroup(int directio
     const auto& target = ordered[static_cast<size_t>(targetIdx)];
     polyAnchorOrderIndex_ = targetIdx;
     polyFocusOrderIndex_ = targetIdx;
+    if (layer.isAssignmentMode())
+        return focusAssignmentItem(target.key);
     layer.select(target.key, false);
     ensureNoteVisibleInViewport(target.startSeconds, target.endSeconds, target.midi);
     owner_.repaint();
@@ -1974,6 +2091,8 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
 
         polyAnchorOrderIndex_ = bestIdx;
         polyFocusOrderIndex_ = bestIdx;
+        if (layer.isAssignmentMode())
+            return focusAssignmentItem(ordered[static_cast<size_t>(bestIdx)].key);
         layer.select(ordered[static_cast<size_t>(bestIdx)].key, false);
         ensureNoteVisibleInViewport(ordered[static_cast<size_t>(bestIdx)].startSeconds,
                                     ordered[static_cast<size_t>(bestIdx)].endSeconds,
@@ -2634,6 +2753,28 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
         return false;
 
     const int refHz = proj->getPitchReferenceHz();
+    if (owner_.isPolyphonicActive() && owner_.isPolyphonicAssignmentMode())
+    {
+        auto& layer = owner_.getPolyphonicLayer();
+        auto info = layer.getNoteInfo(focusedAssignmentKey_);
+        if (!info)
+        {
+            const auto ordered = layer.getOrderedNotesForNavigation();
+            if (ordered.empty())
+            {
+                announce(TR("a11y.no_notes"));
+                return true;
+            }
+            info = ordered.front();
+            focusedAssignmentKey_ = info->key;
+            layer.select(info->isCandidate ? -1 : info->key, false);
+        }
+        if (owner_.onAssignmentKeyAuditionRequested)
+            owner_.onAssignmentKeyAuditionRequested(info->key);
+        announce(TR(info->isCandidate ? "a11y.assignment_candidate_preview" : "a11y.preview_pitch")
+                     .replace("{pitch}", MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz)));
+        return true;
+    }
 
     if (owner_.isPolyphonicActive())
     {
@@ -2774,7 +2915,28 @@ bool PianoRollAccessibilityController::quickSnapSelectedNotes()
 bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
 {
     auto* proj = owner_.getProject();
-    if (proj == nullptr || owner_.isPolyphonicActive() || owner_.noteSplitter == nullptr)
+    if (owner_.isPolyphonicActive() && owner_.isPolyphonicAssignmentMode())
+    {
+        auto& layer = owner_.getPolyphonicLayer();
+        const auto info = layer.getNoteInfo(focusedAssignmentKey_);
+        if (!info || info->isCandidate)
+        {
+            announce(TR(info ? "a11y.assignment_activate_first" : "param.no_selection"));
+            return true;
+        }
+        const bool done = merge ? layer.mergeAssignmentNoteWithPartner(info->key)
+                                : layer.splitAssignmentNoteAt(info->key, getEffectiveCursorProjectSeconds());
+        if (done && !layer.getSelection().empty())
+            focusedAssignmentKey_ = *layer.getSelection().begin();
+        if (merge)
+            announce(TR(done ? "a11y.assignment_merged_done" : "a11y.assignment_cannot_merge"));
+        else
+            announce(TR(done ? "a11y.assignment_split_done" : "a11y.assignment_cannot_split"));
+        return true;
+    }
+    if (owner_.isPolyphonicActive())
+        return true;
+    if (proj == nullptr || owner_.noteSplitter == nullptr)
         return false;
 
     auto selected = proj->getSelectedNotes();

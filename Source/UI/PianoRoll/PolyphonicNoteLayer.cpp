@@ -1440,7 +1440,7 @@ void PolyphonicNoteLayer::select(int note, bool additive)
 {
   if (!additive)
     selection.clear();
-  if (note != -1) // -1: none (a copy's key is below it)
+  if (note != -1 && (!assignmentMode || (note >= 0 && shapeFor(note) != nullptr)))
   {
     if (additive && selection.count(note))
       selection.erase(note);
@@ -1477,10 +1477,17 @@ void PolyphonicNoteLayer::selectionChanged()
 std::optional<PolyphonicNoteLayer::AccessiblePolyNoteInfo>
 PolyphonicNoteLayer::getNoteInfo(int key) const
 {
+  const_cast<PolyphonicNoteLayer *>(this)->rebuildIfNeeded();
   if (builtFor == nullptr)
     return std::nullopt;
 
   const auto *shape = shapeFor(key);
+  if (assignmentMode && key >= 0 && key < static_cast<int>(candidateIndex.size()))
+  {
+    const int idx = candidateIndex[static_cast<size_t>(key)];
+    if (idx >= 0 && candidateVisible[static_cast<size_t>(idx)])
+      shape = &candidateShapes[static_cast<size_t>(idx)];
+  }
   const int source = sourceOf(key);
   if (shape == nullptr || source < 0 || source >= static_cast<int>(builtFor->notes.size()))
     return std::nullopt;
@@ -1497,6 +1504,7 @@ PolyphonicNoteLayer::getNoteInfo(int key) const
   info.endSeconds = playedAt(key, edit, n.endFrame);
   info.muted = edit.mute;
   info.isCopy = polyphonic::isCopyKey(key);
+  info.isCandidate = assignmentMode && !n.active;
   return info;
 }
 
@@ -1516,6 +1524,12 @@ PolyphonicNoteLayer::getOrderedNotesForNavigation() const
     if (auto info = getNoteInfo(key))
       notes.push_back(*info);
   }
+
+  if (assignmentMode)
+    for (size_t i = 0; i < candidateShapes.size(); ++i)
+      if (candidateVisible[i])
+        if (auto info = getNoteInfo(candidateShapes[i].note))
+          notes.push_back(*info);
 
   std::stable_sort(notes.begin(), notes.end(),
                    [](const AccessiblePolyNoteInfo &a, const AccessiblePolyNoteInfo &b)

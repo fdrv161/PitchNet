@@ -1370,6 +1370,7 @@ MainComponent::MainComponent(bool enableAudioDevice)
     refreshPolyphonicSelectionBar();
     auditionPolyphonicNotes(notes);
   };
+  pianoRoll.onAssignmentKeyAuditionRequested = [this](int key) { auditionAssignmentKeyFromKeyboard(key); };
   pianoRoll.onPolyphonicAssignmentAudition = [this]()
   {
     auditionAssignment();
@@ -3301,6 +3302,8 @@ juce::File MainComponent::createMidiDragFile()
 
 void MainComponent::play()
 {
+  if (keyboardAssignmentAuditionActive)
+    finishDraggedNoteAudition();
   auto *project = getProject();
 
   // In plugin mode, playback is controlled by the host. Update immediately for
@@ -3395,6 +3398,8 @@ void MainComponent::pause()
 
 void MainComponent::stop()
 {
+  if (keyboardAssignmentAuditionActive)
+    finishDraggedNoteAudition();
   if (previewRegionActive)
   {
     finishPreviewRegion(false);
@@ -3649,6 +3654,8 @@ void MainComponent::dispatchPendingDragAudition()
 
 void MainComponent::finishDraggedNoteAudition()
 {
+  ++assignmentPreviewGeneration;
+  keyboardAssignmentAuditionActive = false;
   if (!noteDragAuditionActive)
     return;
 
@@ -4347,12 +4354,34 @@ void MainComponent::auditionAssignment()
 {
   if (!dragAuditionEnabled || editorController == nullptr || !pianoRoll.isPolyphonicActive())
     return;
+  ++assignmentPreviewGeneration;
+  keyboardAssignmentAuditionActive = false;
+  playAssignment(pianoRoll.getPolyphonicLayer().getAssignmentAudition());
+}
+
+void MainComponent::auditionAssignmentKeyFromKeyboard(int key)
+{
+  if (editorController == nullptr || !pianoRoll.isPolyphonicActive())
+    return;
+  const auto audition = pianoRoll.getPolyphonicLayer().getToneAuditionForKey(key);
+  if (!audition)
+    return;
+  playAssignment(*audition);
+  keyboardAssignmentAuditionActive = true;
+  const auto generation = ++assignmentPreviewGeneration;
+  juce::Component::SafePointer<MainComponent> safeThis(this);
+  juce::Timer::callAfterDelay(500, [safeThis, generation]() {
+    if (safeThis != nullptr && safeThis->keyboardAssignmentAuditionActive &&
+        safeThis->assignmentPreviewGeneration == generation)
+      safeThis->finishDraggedNoteAudition();
+  });
+}
+
+void MainComponent::playAssignment(const PolyphonicNoteLayer::AssignmentAudition &audition)
+{
   auto *project = getProject();
   const auto take = project != nullptr ? project->getPolyphonicTake() : nullptr;
-  if (take == nullptr || take->analysis == nullptr)
-    return;
-  const auto audition = pianoRoll.getPolyphonicLayer().getAssignmentAudition();
-  if (audition.note < 0)
+  if (take == nullptr || take->analysis == nullptr || audition.note < 0)
     return;
 
   const auto &analysis = *take->analysis;
@@ -4464,6 +4493,9 @@ void MainComponent::renderPolyphonicEdits(bool showProgress)
 
 void MainComponent::setPolyphonicAssignmentMode(bool enabled, bool reloadPlayback)
 {
+  toolbar.getNoteAssignmentSlider().flushPendingBallCommit();
+  if (keyboardAssignmentAuditionActive)
+    finishDraggedNoteAudition();
   auto *project = getProject();
   if (enabled && (project == nullptr || !project->isPolyphonic()))
     enabled = false;
@@ -4644,6 +4676,7 @@ void MainComponent::notifyProjectDataChanged()
 
 void MainComponent::undo()
 {
+  toolbar.getNoteAssignmentSlider().flushPendingBallCommit();
   pianoRoll.flushPendingAccessibilityCommit();
   // Restore any transient anchor preview before changing history.
   pianoRoll.cancelPitchDrawingPreview();
@@ -4661,6 +4694,7 @@ void MainComponent::undo()
 
 void MainComponent::redo()
 {
+  toolbar.getNoteAssignmentSlider().flushPendingBallCommit();
   pianoRoll.flushPendingAccessibilityCommit();
   // Restore any transient anchor preview before changing history.
   pianoRoll.cancelPitchDrawingPreview();
@@ -6168,12 +6202,12 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11ySplitNote:
         result.setInfo(TR("a11y.cmd.split_note"), TR("a11y.cmd.split_note"), a11yCat, 0);
         result.addDefaultKeypress('k', juce::ModifierKeys::noModifiers);
-        result.setActive(a11yActive && project != nullptr && !pianoRoll.isPolyphonicActive());
+        result.setActive(a11yActive && project != nullptr);
         break;
       case CommandIDs::a11yMergeNotes:
         result.setInfo(TR("a11y.cmd.merge_notes"), TR("a11y.cmd.merge_notes"), a11yCat, 0);
         result.addDefaultKeypress('k', juce::ModifierKeys::shiftModifier);
-        result.setActive(a11yActive && project != nullptr && !pianoRoll.isPolyphonicActive());
+        result.setActive(a11yActive && project != nullptr);
         break;
       case CommandIDs::a11yResetProperty:
         result.setInfo(TR("a11y.cmd.reset_property"), TR("a11y.cmd.reset_property"), a11yCat, 0);

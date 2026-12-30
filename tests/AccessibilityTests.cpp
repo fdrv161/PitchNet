@@ -3,6 +3,7 @@
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "../Source/Utils/Localization.h"
+#include "../Source/UI/Components/NoteAssignmentSlider.h"
 #include "TestAssert.h"
 
 #include <cmath>
@@ -346,6 +347,143 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
 }
 
+static void testPolyphonicAssignmentAccessibility()
+{
+  using K = juce::KeyPress;
+  NoteAssignmentSlider slider;
+  slider.setSize(150, 32);
+  slider.addToDesktop(0); // JUCE creates accessibility handlers only with a native peer.
+  auto* ball = slider.getBallFocusProxy();
+  auto* bracket = slider.getBracketFocusProxy();
+  CHECK(!slider.getMouseClickGrabsKeyboardFocus() && !slider.getWantsKeyboardFocus());
+  for (auto* proxy : {ball, bracket})
+  {
+    CHECK(proxy && proxy->getWantsKeyboardFocus() && !proxy->getMouseClickGrabsKeyboardFocus());
+    CHECK(!proxy->getBounds().isEmpty());
+    auto* handler = proxy->getAccessibilityHandler();
+    CHECK(handler && handler->getRole() == juce::AccessibilityRole::slider);
+    CHECK(handler->getTitle().isNotEmpty() && handler->getValueInterface());
+  }
+  int previews = 0, commits = 0, brackets = 0;
+  slider.onBallDragging = [&](float) { ++previews; };
+  slider.onBallChanged = [&](float) { ++commits; };
+  slider.onBracketChanged = [&](float) { ++brackets; };
+  CHECK(ball->keyPressed(K(K::rightKey)) && slider.getBall() < 0.5f);
+  CHECK(previews == 1 && commits == 0);
+  CHECK(ball->keyPressed(K(K::homeKey)) && slider.getBall() > 0.99f);
+  CHECK(ball->keyPressed(K(K::endKey)) && slider.getBall() == 0.0f);
+  CHECK(slider.getBracket() == 0.0f && brackets == 1);
+  CHECK(ball->getAccessibilityHandler()->getValueInterface()->getCurrentValueAsString() == TR("a11y.assignment_all"));
+  slider.flushPendingBallCommit();
+  CHECK(commits == 1);
+  // Repeating End at the limit must not schedule a spurious threshold commit.
+  const int previewsAtLimit = previews;
+  CHECK(ball->keyPressed(K(K::endKey)));
+  CHECK(previews == previewsAtLimit);
+  slider.flushPendingBallCommit();
+  CHECK(commits == 1);
+  CHECK(ball->keyPressed(K(K::backspaceKey)) && slider.getBall() == 0.5f);
+  CHECK(previews == previewsAtLimit + 1 && commits == 1);
+  // External setBall cancels any pending keyboard threshold commit.
+  slider.setBall(0.4f);
+  slider.flushPendingBallCommit();
+  CHECK(commits == 1);
+  slider.setBall(0.5f);
+  CHECK(bracket->keyPressed(K(K::homeKey)) && std::abs(slider.getBracket() - 0.5f) < 0.001f);
+  CHECK(bracket->keyPressed(K(K::upKey)) && slider.getBracket() < 0.5f);
+  CHECK(bracket->keyPressed(K(K::endKey)) && slider.getBracket() == 0.0f);
+  CHECK(bracket->keyPressed(K(K::backspaceKey)) && std::abs(slider.getBracket() - 0.05f) < 0.001f);
+  slider.removeFromDesktop();
+
+  auto analysis = std::make_shared<polyphonic::Analysis>();
+  analysis->params.sampleRate = 44100.0;
+  analysis->params.hop = 512;
+  analysis->numFrames = 80;
+  analysis->numSamples = 80 * 512;
+  polyphonic::Note note;
+  note.id = 0;
+  note.startFrame = 5;
+  note.endFrame = 55;
+  note.active = true;
+  note.probability = 0.9f;
+  note.f0.assign(static_cast<size_t>(note.numFrames()), 220.0f);
+  auto candidate = note;
+  candidate.id = 1;
+  candidate.active = false;
+  candidate.probability = 0.2f;
+  candidate.f0.assign(note.f0.size(), 440.0f);
+  analysis->notes = {note, candidate};
+  analysis->masks.resize(2);
+  auto take = std::make_shared<PolyphonicTake>();
+  take->analysis = analysis;
+  take->sourceRate = 44100.0;
+  take->source.setSize(1, 80 * 512);
+  take->source.clear();
+  Project project;
+  project.getAudioData().sampleRate = 44100;
+  project.setPolyphonicTake(take);
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setPolyphonicAssignmentMode(true);
+  auto& layer = roll.getPolyphonicLayer();
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller && roll.isPolyphonicActive());
+  layer.setCandidateThreshold(0.3f);
+  CHECK(layer.getOrderedNotesForNavigation().size() == 1 && !layer.getNoteInfo(1));
+  layer.setCandidateThreshold(0.05f);
+  const auto items = layer.getOrderedNotesForNavigation();
+  CHECK(items.size() == 2 && !items[0].isCandidate && items[1].isCandidate);
+  int heard = -1, changes = 0;
+  roll.onAssignmentKeyAuditionRequested = [&](int key) {
+    const auto tone = layer.getToneAuditionForKey(key);
+    CHECK(tone && !tone->f0.empty() && tone->note == key);
+    heard = key;
+  };
+  roll.onPolyphonicAssignmentChanged = [&] { ++changes; };
+  CHECK(controller->handleKeyPress(K(K::rightKey)) && layer.getSelection().count(0));
+  heard = -1;
+  CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && heard == 0);
+  CHECK(controller->handleKeyPress(K(K::rightKey, juce::ModifierKeys::shiftModifier, 0)));
+  CHECK(layer.getSelection().empty());
+  heard = -1;
+  CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && heard == 1);
+  CHECK(controller->handleKeyPress(K(K::returnKey)) && changes == 1);
+  CHECK(layer.getNoteInfo(1) && !layer.getNoteInfo(1)->isCandidate && layer.getSelection().count(1));
+  CHECK(controller->handleKeyPress(K(K::returnKey)) && changes == 2);
+  CHECK(layer.getNoteInfo(1) && layer.getNoteInfo(1)->isCandidate && layer.getSelection().empty());
+  CHECK(controller->handleKeyPress(K(K::leftKey)));
+  const K up(K::upKey, juce::ModifierKeys::ctrlModifier, 0);
+  const K down(K::downKey, juce::ModifierKeys::ctrlModifier, 0);
+  CHECK(controller->handleKeyPress(up) && changes == 3 && layer.getSelection().count(1));
+  CHECK(controller->handleKeyPress(down) && changes == 4 && layer.getSelection().count(0));
+  layer.setCandidateThreshold(1.0f);
+  CHECK(controller->handleKeyPress(up) && changes == 5);
+  CHECK(layer.getNoteInfo(0) && std::abs(layer.getNoteInfo(0)->midi - 69.0f) < 0.01f);
+  CHECK(controller->handleKeyPress(down) && changes == 6);
+  CHECK(layer.getNoteInfo(0) && std::abs(layer.getNoteInfo(0)->midi - 57.0f) < 0.01f);
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitNote) && changes == 7);
+  CHECK(layer.getOrderedNotesForNavigation().size() == 2);
+  CHECK(controller->executeCommand(CommandIDs::a11yMergeNotes) && changes == 8);
+  CHECK(layer.getOrderedNotesForNavigation().size() == 1);
+  // Ctrl+End focuses the candidate properly and P auditions it as a candidate.
+  layer.setCandidateThreshold(0.05f);
+  heard = -1;
+  CHECK(controller->handleKeyPress(K(K::endKey, juce::ModifierKeys::ctrlModifier, 0)));
+  CHECK(layer.getSelection().empty() && heard == 1);
+  heard = -1;
+  CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && heard == 1);
+  CHECK(controller->handleKeyPress(K(K::returnKey)) && changes == 9 && layer.getSelection().count(1));
+  CHECK(controller->handleKeyPress(K(K::returnKey)) && changes == 10 && layer.getSelection().empty());
+  // Chord navigation stays blocked while in Note Assignment Mode, and K/Shift+K stay silent outside it.
+  roll.setChordTrackEnabled(true);
+  CHECK(controller->executeCommand(CommandIDs::a11yToggleChordMode));
+  CHECK(controller->handleKeyPress(K(K::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
+  CHECK(layer.getSelection().count(0));
+  roll.setPolyphonicAssignmentMode(false);
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitNote));
+}
+
 int main()
 {
   juce::ScopedJuceInitialiser_GUI gui;
@@ -353,6 +491,7 @@ int main()
   testLocalizationKeys();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
+  testPolyphonicAssignmentAccessibility();
   testEdgesChromaticOutOfTuneAndCursorSplit();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;

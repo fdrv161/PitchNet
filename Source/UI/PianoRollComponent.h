@@ -290,6 +290,7 @@ public:
   // (PolyphonicNoteLayer::getAssignmentAudition); ends with
   // onPolyphonicDragFinished.
   std::function<void()> onPolyphonicAssignmentAudition;
+  std::function<void(int)> onAssignmentKeyAuditionRequested;
   std::function<void()> onNoteDragAuditionFinished;
   std::function<void(int midiNote)> onPianoKeyAudition;
   std::function<void()> onPianoKeyAuditionFinished;
@@ -562,12 +563,7 @@ public:
   PolyphonicNoteLayer &getPolyphonicLayer() { return *polyphonicLayer; }
   /** Note assignment mode for a polyphonic take (Melodyne's): the take as
    *  analysed, with its candidates, and gestures that edit the detection. */
-  void setPolyphonicAssignmentMode(bool enabled)
-  {
-    flushPendingAccessibilityCommit();
-    polyphonicLayer->setAssignmentMode(enabled);
-    repaint();
-  }
+  void setPolyphonicAssignmentMode(bool enabled);
   bool isPolyphonicAssignmentMode() const { return polyphonicLayer->isAssignmentMode(); }
   /** The host's chord track (ARA), in host timeline seconds; empty: none,
    *  and the chord track shows the chords detected in the take. */

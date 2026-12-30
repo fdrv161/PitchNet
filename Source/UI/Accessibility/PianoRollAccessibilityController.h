@@ -61,6 +61,7 @@ public:
 
     /** Called when PianoRollComponent binds a new Project*. */
     void onProjectChanged();
+    void onPolyphonicAssignmentModeChanged(bool enabled);
 
     /** Speaks a message associated with the piano roll. */
     void announce(const juce::String& message, bool interrupt = true) const;
@@ -149,6 +150,9 @@ private:
     int vocalFocusIndex_ = -1;
     int polyAnchorOrderIndex_ = -1;
     int polyFocusOrderIndex_ = -1;
+    int focusedAssignmentKey_ = -1;
+    bool editAssignment(int direction);
+    bool focusAssignmentItem(int key);
     int focusedBreathKey_ = -1;
     int focusedChordIndex_ = -1;
 
