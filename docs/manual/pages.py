@@ -1080,7 +1080,7 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>K</kbd> / <kbd>Shift</kbd>+<kbd>K</kbd></td><td>Split selected note at playhead (or at the largest pitch jump / midpoint when playhead is outside the note) / merge selected notes (vocal mode)</td></tr>
 <tr><td><kbd>Option</kbd>+<kbd>K</kbd></td><td>Split selected note at pinned reference syllable boundary</td></tr>
 <tr><td><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Restore the active property / restore all edits on selected notes</td></tr>
-<tr><td><kbd>Shift</kbd>+<kbd>F10</kbd> / <kbd>Menu</kbd></td><td>Open Restore / context menu for selected notes</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>F10</kbd></td><td>Open Restore / context menu for selected notes</td></tr>
 <tr><td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td><td>Mute / unmute selected notes or delete pasted copy (polyphonic takes)</td></tr>
 <tr><td><kbd>P</kbd> / <kbd>Shift</kbd>+<kbd>P</kbd></td><td>Preview selected note / toggle automatic note preview while navigating</td></tr>
 <tr><td><kbd>Enter</kbd></td><td>Edit focused chord (in Chord Track navigation mode)</td></tr>
