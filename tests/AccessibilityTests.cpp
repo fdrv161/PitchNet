@@ -593,10 +593,12 @@ static void testStage2EditingParity()
   CHECK(std::abs((afterPos->endSeconds - afterPos->startSeconds) -
                  (afterDur->endSeconds - afterDur->startSeconds)) < 1.0e-4);
 
-  // Enter quick-snap stays disabled in Polyphonic Note Assignment Mode.
+  // Enter in Polyphonic Note Assignment Mode belongs to assignment toggle, not quick-snap.
   polyRoll.setPolyphonicAssignmentMode(true);
   CHECK(polyController->executeCommand(CommandIDs::a11yPropPitch));
-  CHECK(!polyController->handleKeyPress(enter));
+  const auto midiBeforeAssignmentEnter = polyRoll.getPolyphonicLayer().getNoteInfo(0)->midi;
+  polyController->handleKeyPress(enter);
+  CHECK(std::abs(polyRoll.getPolyphonicLayer().getNoteInfo(0)->midi - midiBeforeAssignmentEnter) < 1.0e-4f);
 }
 
 static void testPitchDrawingAccessibility()
@@ -908,7 +910,7 @@ static void testChordLaneAccessibility()
   command(CommandIDs::a11yToggleChordMode);
   expectSpeech(TR("a11y.leave_assignment_mode"));
   command(CommandIDs::a11ySplitNote);
-  CHECK(speech.empty());
+  expectSpeech(TR("param.no_selection"));
   CHECK(project.getChordBoundaries() == original);
   roll.setPolyphonicAssignmentMode(false);
   command(CommandIDs::a11yToggleChordMode);
