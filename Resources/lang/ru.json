@@ -403,6 +403,13 @@
   "a11y.cmd.nudge_chromatic_down": "Сдвинуть высоту вниз на 1 полутон (мимо тональности)",
   "a11y.cmd.next_out_of_tune": "Следующая фальшивая нота",
   "a11y.cmd.prev_out_of_tune": "Предыдущая фальшивая нота",
+  "a11y.chord_split": "Разделено: {chord}, {time}",
+  "a11y.chord_merged": "Объединено: {chord}, {time}",
+  "a11y.chord_too_short": "Аккорд слишком короткий для разделения",
+  "a11y.chord_cannot_merge": "Нет соседнего аккорда для объединения",
+  "a11y.chord_cannot_resize": "Не удалось изменить границу аккорда",
+  "a11y.chord_already_detected": "Аккорды уже определяются автоматически",
+  "a11y.limit": "(предел)",
   "a11y.cmd.next_chord_group": "Следующий аккорд (полифония)",
   "a11y.cmd.prev_chord_group": "Предыдущий аккорд (полифония)",
   "a11y.all_notes_in_tune": "Фальшивых нот больше нет",
@@ -452,5 +459,6 @@
   "a11y.ref.interval_M7": "большая септима",
   "a11y.ref.interval_octave": "октава",
   "a11y.ref.ms_short": "{sign}{ms} мс",
-  "a11y.no_edits_to_restore": "Нет изменений для сброса"
+  "a11y.no_edits_to_restore": "Нет изменений для сброса",
+  "a11y.chord_mode_blocked_edit": "Сначала выйдите из режима дорожки аккордов"
 }

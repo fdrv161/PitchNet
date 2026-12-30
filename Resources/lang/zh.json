@@ -406,6 +406,13 @@
   "a11y.cmd.nudge_chromatic_down": "音高下移 1 个半音（忽略调式）",
   "a11y.cmd.next_out_of_tune": "下一个跑调音符",
   "a11y.cmd.prev_out_of_tune": "上一个跑调音符",
+  "a11y.chord_split": "已拆分，{chord}，{time}",
+  "a11y.chord_merged": "已合并，{chord}，{time}",
+  "a11y.chord_too_short": "和弦太短，无法拆分",
+  "a11y.chord_cannot_merge": "没有可合并的相邻和弦",
+  "a11y.chord_cannot_resize": "无法移动此和弦边界",
+  "a11y.chord_already_detected": "和弦已使用自动检测",
+  "a11y.limit": "（已达极限）",
   "a11y.cmd.next_chord_group": "下一个复音和弦",
   "a11y.cmd.prev_chord_group": "上一个复音和弦",
   "a11y.all_notes_in_tune": "没有更多跑调音符",
@@ -454,5 +461,6 @@
   "a11y.ref.interval_octave": "八度",
   "a11y.ref.ms_short": "{sign}{ms} ms",
   "a11y.help_short": "左右方向键选择音符。Ctrl+上下键调整当前属性，Ctrl+Shift 微调音分，Ctrl+Alt 半音步进。逗号和句号切换属性。H 播报帮助。",
-  "a11y.help_full": "钢琴卷帘快捷键：左右方向键选择音符。Ctrl+Home 和 Ctrl+End 跳到首尾音符。Ctrl+上下键调整当前属性。Ctrl+Shift+上下键以 1 音分微调。Ctrl+Alt+上下键忽略调式按半音移动。Ctrl+左右键移动音符结束位置，Ctrl+Shift+左右键移动开始位置。逗号和句号切换属性。S 播报音高与音分。I 播报音符完整信息。T 播报时间轴。N 和 Shift+N 跳转到音准偏差音符。P 试听音符。Q 吸附音高。K 智能切分音符，Shift+I 与参考轨道对比。R 重置属性。F6 切换面板。"
+  "a11y.help_full": "钢琴卷帘快捷键：左右方向键选择音符。Ctrl+Home 和 Ctrl+End 跳到首尾音符。Ctrl+上下键调整当前属性。Ctrl+Shift+上下键以 1 音分微调。Ctrl+Alt+上下键忽略调式按半音移动。Ctrl+左右键移动音符结束位置，Ctrl+Shift+左右键移动开始位置。逗号和句号切换属性。S 播报音高与音分。I 播报音符完整信息。T 播报时间轴。N 和 Shift+N 跳转到音准偏差音符。P 试听音符。Q 吸附音高。K 智能切分音符，Shift+I 与参考轨道对比。R 重置属性。F6 切换面板。",
+  "a11y.chord_mode_blocked_edit": "请先退出和弦轨导航"
 }

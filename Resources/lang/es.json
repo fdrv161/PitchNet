@@ -448,6 +448,12 @@
   "a11y.no_chords": "No se detectaron acordes",
   "a11y.chord_none": "ninguno",
   "a11y.chord_item": "Acorde {chord}, {time}",
+  "a11y.chord_split": "Dividido, {chord}, {time}",
+  "a11y.chord_merged": "Fusionado, {chord}, {time}",
+  "a11y.chord_too_short": "El acorde es demasiado corto para dividirlo",
+  "a11y.chord_cannot_merge": "No hay un acorde contiguo para fusionar",
+  "a11y.chord_cannot_resize": "No se puede mover este límite del acorde",
+  "a11y.chord_already_detected": "Los acordes ya usan la detección automática",
   "a11y.no_chords_to_edit": "No hay acordes para editar",
   "a11y.host_chords_readonly": "La pista de acordes del host es de solo lectura",
   "a11y.edit_chord_prompt": "Editar acorde, escribe el nombre del acorde y pulsa Intro",
@@ -570,5 +576,6 @@
   "a11y.ref.interval_m7": "7.ª menor",
   "a11y.ref.interval_M7": "7.ª mayor",
   "a11y.ref.interval_octave": "octava",
-  "a11y.ref.ms_short": "{sign}{ms} ms"
+  "a11y.ref.ms_short": "{sign}{ms} ms",
+  "a11y.chord_mode_blocked_edit": "Sal primero de la navegación de acordes"
 }

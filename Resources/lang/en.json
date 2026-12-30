@@ -455,6 +455,12 @@
   "a11y.no_chords": "No chords detected",
   "a11y.chord_none": "none",
   "a11y.chord_item": "Chord {chord}, {time}",
+  "a11y.chord_split": "Split, {chord}, {time}",
+  "a11y.chord_merged": "Merged, {chord}, {time}",
+  "a11y.chord_too_short": "Chord is too short to split",
+  "a11y.chord_cannot_merge": "No adjacent chord to merge",
+  "a11y.chord_cannot_resize": "Cannot resize this chord boundary",
+  "a11y.chord_already_detected": "Chords are already using automatic detection",
   "a11y.no_chords_to_edit": "No chords to edit",
   "a11y.host_chords_readonly": "Host chord track is read-only",
   "a11y.edit_chord_prompt": "Edit chord, type chord name and press Enter",
@@ -577,5 +583,6 @@
   "a11y.ref.interval_m7": "minor 7th",
   "a11y.ref.interval_M7": "major 7th",
   "a11y.ref.interval_octave": "octave",
-  "a11y.ref.ms_short": "{sign}{ms} ms"
+  "a11y.ref.ms_short": "{sign}{ms} ms",
+  "a11y.chord_mode_blocked_edit": "Exit chord track navigation first"
 }
