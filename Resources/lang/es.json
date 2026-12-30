@@ -519,5 +519,10 @@
   "a11y.cmd.reset_all_edits": "Restaurar todas las ediciones",
   "a11y.cmd.toggle_breath_mode": "Alternar navegación de respiraciones",
   "a11y.cmd.toggle_chord_mode": "Alternar navegación de pista de acordes",
-  "a11y.cmd.select_property": "Seleccionar propiedad: {property}"
+  "a11y.cmd.select_property": "Seleccionar propiedad: {property}",
+  "a11y.on": "Activado",
+  "a11y.off": "Desactivado",
+  "a11y.tool_hint_split": "Pulsa K para dividir, Shift+K para fusionar",
+  "a11y.tool_hint_pitch_drawing": "Herramienta de dibujo de tono con ratón",
+  "a11y.tool_hint_timing": "Pulsa Alt+3 para inicio de nota, Alt+5 para duración, o Coma y Punto para cambiar de propiedad"
 }
