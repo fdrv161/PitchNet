@@ -179,6 +179,12 @@ public:
         setColour(juce::PopupMenu::highlightedTextColourId, APP_COLOR_TEXT_PRIMARY);
     }
 
+    void preparePopupMenuWindow(juce::Component& newWindow) override
+    {
+        if (newWindow.getTitle().isEmpty())
+            newWindow.setTitle("Menu");
+    }
+
     void drawPopupMenuBackground(juce::Graphics& g, int width, int height) override
     {
         const auto bounds = juce::Rectangle<float>(
@@ -267,6 +273,20 @@ private:
     bool isSelected = false;
     std::function<void()> onHover;
 };
+}
+
+ParameterPanel::AccessibleBrightnessSlider::AccessibleBrightnessSlider()
+{
+    setWantsKeyboardFocus(true);
+    setMouseClickGrabsKeyboardFocus(false);
+}
+
+bool ParameterPanel::AccessibleBrightnessSlider::keyPressed(const juce::KeyPress& key)
+{
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+        AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+        return true;
+    return juce::Slider::keyPressed(key);
 }
 
 ParameterPanel::ParameterPanel()

@@ -1,4 +1,5 @@
 #include "SettingsComponent.h"
+#include "Accessibility/ScreenReaderAnnouncer.h"
 #include "GpuDeviceList.h"
 #include "../Utils/Constants.h"
 #include "../Utils/UI/Theme.h"
@@ -565,6 +566,7 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
                                       juce::dontSendNotification);
       infoLabel.setText(TR("settings.device_locked"),
                         juce::dontSendNotification);
+      AccessibilityUI::ScreenReaderAnnouncer::announce(*comboBox, TR("settings.device_locked"), true);
       updateTabVisibility();
       resized();
       return;
@@ -617,6 +619,7 @@ void SettingsComponent::comboBoxChanged(juce::ComboBox *comboBox)
                                       juce::dontSendNotification);
       infoLabel.setText(TR("settings.device_locked"),
                         juce::dontSendNotification);
+      AccessibilityUI::ScreenReaderAnnouncer::announce(*comboBox, TR("settings.device_locked"), true);
       return;
     }
     gpuDeviceId = gpuDeviceComboBox.getSelectedId() - 1;
