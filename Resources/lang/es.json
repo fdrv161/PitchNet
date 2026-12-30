@@ -413,6 +413,7 @@
   "a11y.prop.note_start": "Inicio de nota",
   "a11y.prop.note_end": "Fin de nota",
   "a11y.prop.note_duration": "Duración de nota",
+  "a11y.prop.note_position": "Posición de nota",
   "a11y.prop.smooth_left": "Suavizado izquierdo",
   "a11y.prop.smooth_right": "Suavizado derecho",
   "a11y.frames": "{count} fotogramas",

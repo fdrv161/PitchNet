@@ -417,6 +417,7 @@
   "a11y.split_at_pitch_jump": "已在音高跳变处切分，{pitch}",
   "a11y.chord_group": "和弦，{count} 个音符",
   "a11y.active": "当前活动",
+  "a11y.prop.note_position": "音符位置",
   "a11y.hint_edit_modifier": "请使用 Ctrl+上下键编辑，Ctrl+Shift 微调音分，Ctrl+Alt 忽略调式按半音移动",
   "a11y.cmd.compare_reference": "与参考轨道对比",
   "a11y.ref.none": "未固定参考轨道",

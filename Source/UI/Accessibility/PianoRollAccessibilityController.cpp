@@ -532,6 +532,7 @@ juce::String PianoRollAccessibilityController::propertyName(PropertyMode mode) c
         case PropertyMode::NoteStart:       return TR("a11y.prop.note_start");
         case PropertyMode::NoteEnd:         return TR("a11y.prop.note_end");
         case PropertyMode::NoteDuration:    return TR("a11y.prop.note_duration");
+        case PropertyMode::NotePosition:    return TR("a11y.prop.note_position");
         case PropertyMode::PitchDrift:      return TR("handle.pitch_drift");
         case PropertyMode::Vibrato:         return TR("handle.vibrato");
         case PropertyMode::Formant:         return TR("handle.formant");
@@ -559,6 +560,7 @@ PianoRollAccessibilityController::availableProperties() const
             PropertyMode::NoteStart,
             PropertyMode::NoteEnd,
             PropertyMode::NoteDuration,
+            PropertyMode::NotePosition,
             PropertyMode::Amplitude
         };
     }
@@ -569,6 +571,7 @@ PianoRollAccessibilityController::availableProperties() const
         PropertyMode::NoteStart,
         PropertyMode::NoteEnd,
         PropertyMode::NoteDuration,
+        PropertyMode::NotePosition,
         PropertyMode::PitchDrift,
         PropertyMode::Vibrato,
         PropertyMode::Formant,
@@ -623,6 +626,7 @@ juce::String PianoRollAccessibilityController::currentPropertyValueString(Proper
             case PropertyMode::FinePitch:
                 return MusicalSpeechFormatter::formatPitchAndCents(info->midi + previewShift, refHz);
             case PropertyMode::NoteStart:
+            case PropertyMode::NotePosition:
                 return formatProjectSeconds(info->startSeconds);
             case PropertyMode::NoteEnd:
                 return formatProjectSeconds(info->endSeconds);
@@ -651,6 +655,7 @@ juce::String PianoRollAccessibilityController::currentPropertyValueString(Proper
         case PropertyMode::FinePitch:
             return MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz);
         case PropertyMode::NoteStart:
+        case PropertyMode::NotePosition:
             return formatProjectSeconds(startSec);
         case PropertyMode::NoteEnd:
             return formatProjectSeconds(endSec);
@@ -792,7 +797,7 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
 
         case CommandIDs::a11ySnapPitch:
             flushPendingCommit();
-            return quickSnapSelectedNotes();
+            return quickSnapSelectedNotes(/*valueOnly=*/false);
 
         case CommandIDs::a11yCorrectPitchMacro:
             flushPendingCommit();
@@ -977,11 +982,13 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return true;
     }
 
-    if (keyCode == juce::KeyPress::returnKey &&
-        chordNavigationMode_ && owner_.isChordLaneVisible())
+    if (keyCode == juce::KeyPress::returnKey && !ctrl && !alt && !shift)
     {
         flushPendingCommit();
-        return activateFocusedChordEditor();
+        if (chordNavigationMode_ && owner_.isChordLaneVisible())
+            return activateFocusedChordEditor();
+        if (!breathNavigationMode_)
+            return toggleOrActivateActiveProperty();
     }
 
     if (keyCode == juce::KeyPress::deleteKey || keyCode == juce::KeyPress::backspaceKey)
@@ -2120,6 +2127,9 @@ bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
         case PropertyMode::NoteDuration:
             return adjustVocalTiming(false, true, direction, coarse, fine);
 
+        case PropertyMode::NotePosition:
+            return adjustVocalTiming(true, true, direction, coarse, fine);
+
         case PropertyMode::Amplitude:
             return adjustVocalGainOrSibilant(false, direction, coarse, fine);
 
@@ -2136,6 +2146,148 @@ bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
             return adjustVocalTransform(activeProperty_, direction, coarse, fine);
     }
     return false;
+}
+
+bool PianoRollAccessibilityController::toggleOrActivateActiveProperty()
+{
+    if (owner_.isPolyphonicAssignmentMode())
+        return false;
+
+    const auto mode = activeProperty_;
+    if (mode == PropertyMode::Pitch || mode == PropertyMode::FinePitch)
+        return quickSnapSelectedNotes();
+
+    auto* proj = owner_.getProject();
+    if (proj == nullptr || owner_.isPolyphonicActive())
+        return false;
+
+    if (mode == PropertyMode::NoteStart || mode == PropertyMode::NoteEnd ||
+        mode == PropertyMode::NoteDuration || mode == PropertyMode::NotePosition ||
+        mode == PropertyMode::Formant || mode == PropertyMode::Amplitude)
+        return false;
+
+    auto selected = proj->getSelectedNotes();
+    if (selected.empty())
+    {
+        announce(TR("param.no_selection"));
+        return true;
+    }
+
+    if (mode == PropertyMode::SibilantBalance)
+    {
+        const bool allMuted = std::all_of(selected.begin(), selected.end(), [](const Note* note)
+        {
+            return note->getSibilantBalance() <= -1.0f;
+        });
+        std::vector<float> volumes, before;
+        for (const auto* note : selected)
+        {
+            volumes.push_back(note->getVolumeDb());
+            before.push_back(note->getSibilantBalance());
+        }
+        auto action = gainedit::noteGains(
+            *proj, selected, volumes, volumes, before,
+            std::vector<float>(selected.size(), allMuted ? 0.0f : -1.0f),
+            owner_.pitchToolController ? owner_.pitchToolController->onAmplitudeEdited
+                                       : std::function<void()>{},
+            "Change Sibilant Balance");
+        action->redo();
+        if (owner_.undoManager)
+            owner_.undoManager->addAction(std::move(action));
+        owner_.updatePitchToolHandlesFromSelection();
+        owner_.repaint();
+    }
+    else
+    {
+        const auto rebuildForNotes = [proj](const std::vector<Note*>& notes)
+        {
+            PitchCurveProcessor::rebuildBaseFromNotes(*proj);
+            int start = std::numeric_limits<int>::max();
+            int end = std::numeric_limits<int>::min();
+            for (auto* note : notes)
+            {
+                if (!note)
+                    continue;
+                note->markSynthDirty();
+                start = std::min(start, note->getStartFrame());
+                end = std::max(end, note->getEndFrame());
+            }
+            proj->markNoteEditDirtyRange(start, end);
+        };
+
+        if (mode == PropertyMode::SmoothLeft || mode == PropertyMode::SmoothRight)
+        {
+            const bool left = mode == PropertyMode::SmoothLeft;
+            const auto getter = left ? &Note::getSmoothLeftFrames : &Note::getSmoothRightFrames;
+            const auto setter = left ? &Note::setSmoothLeftFrames : &Note::setSmoothRightFrames;
+            std::vector<TransformParams> before, after;
+            int start = std::numeric_limits<int>::max();
+            int end = std::numeric_limits<int>::min();
+            for (auto* note : selected)
+            {
+                before.push_back(TransformParams::fromNote(*note));
+                (note->*setter)((note->*getter)() != 0 ? 0 : 1);
+                note->markDirty();
+                after.push_back(TransformParams::fromNote(*note));
+                start = std::min(start, note->getStartFrame());
+                end = std::max(end, note->getEndFrame());
+            }
+            if (owner_.undoManager)
+                owner_.undoManager->addAction(std::make_unique<PitchToolAction>(
+                    proj, selected, before, after));
+            PitchCurveProcessor::rebuildBaseFromNotes(*proj);
+            proj->markNoteEditDirtyRange(start, end);
+            owner_.updatePitchToolHandlesFromSelection();
+        }
+        else
+        {
+            std::unique_ptr<UndoableAction> action;
+            if (mode == PropertyMode::Vibrato || mode == PropertyMode::PitchDrift)
+            {
+                const bool drift = mode == PropertyMode::PitchDrift;
+                const auto getter = drift ? &Note::getPitchDrift : &Note::getVibrato;
+                const auto setter = drift ? &Note::setPitchDrift : &Note::setVibrato;
+                const float newScale = std::abs((selected.front()->*getter)() - 1.0f) < 0.001f
+                                           ? 0.0f : 1.0f;
+                std::vector<float> before;
+                for (const auto* note : selected)
+                    before.push_back((note->*getter)());
+                action = std::make_unique<MultiNoteFloatPropertyAction>(
+                    *proj, selected, before, std::vector<float>(selected.size(), newScale),
+                    setter, drift ? "Toggle Pitch Drift" : "Toggle Vibrato", rebuildForNotes);
+            }
+            else if (mode == PropertyMode::TiltLeft || mode == PropertyMode::TiltRight)
+            {
+                const bool left = mode == PropertyMode::TiltLeft;
+                const auto side = left ? TiltResetAction::TiltSide::Left : TiltResetAction::TiltSide::Right;
+                std::vector<float> oldTilts, oldMidis;
+                for (const auto* note : selected)
+                {
+                    oldTilts.push_back(left ? note->getTiltLeft() : note->getTiltRight());
+                    oldMidis.push_back(note->getMidiNote());
+                }
+                action = std::make_unique<TiltResetAction>(
+                    *proj, selected, side, oldTilts, oldMidis, rebuildForNotes);
+            }
+            else
+            {
+                return false;
+            }
+
+            action->redo();
+            if (owner_.undoManager)
+                owner_.undoManager->addAction(std::move(action));
+            owner_.updatePitchToolHandlesFromSelection();
+        }
+        if (owner_.onPitchEdited)
+            owner_.onPitchEdited();
+        if (owner_.onPitchEditFinished)
+            owner_.onPitchEditFinished();
+        owner_.repaint();
+    }
+
+    announce(currentPropertyValueString(mode));
+    return true;
 }
 
 bool PianoRollAccessibilityController::adjustPitchChromaticStep(int direction)
@@ -2245,7 +2397,7 @@ bool PianoRollAccessibilityController::adjustVocalTiming(bool moveStart,
 
     juce::String msg;
     if (moveStart && moveEnd)
-        msg = TR("a11y.timing_start").replace("{time}", formatProjectSeconds(startSec));
+        msg = formatProjectSeconds(startSec);
     else if (moveStart)
         msg = TR("a11y.timing_start_duration")
                   .replace("{time}", formatProjectSeconds(startSec))
@@ -2604,10 +2756,14 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
     else if (mode == PropertyMode::NoteEnd)
         changed = layer.stretchSelectionEdgeSeconds(false, static_cast<double>(direction) * stepSec);
     else if (mode == PropertyMode::NoteDuration)
+        changed = layer.stretchSelectionEdgeSeconds(false, static_cast<double>(direction) * stepSec);
+    else if (mode == PropertyMode::NotePosition)
         changed = layer.shiftSelectionTimeSeconds(static_cast<double>(direction) * stepSec);
 
     owner_.repaint();
-    juce::String msg = propertyName(mode) + " " + currentPropertyValueString(mode);
+    juce::String msg = mode == PropertyMode::NotePosition
+                           ? currentPropertyValueString(mode)
+                           : propertyName(mode) + " " + currentPropertyValueString(mode);
     if (!changed)
         msg += " " + TR("a11y.limit");
     else if (mode == PropertyMode::NoteStart || mode == PropertyMode::NoteEnd)
@@ -2674,7 +2830,7 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
     return true;
 }
 
-bool PianoRollAccessibilityController::quickSnapSelectedNotes()
+bool PianoRollAccessibilityController::quickSnapSelectedNotes(bool valueOnly)
 {
     auto* proj = owner_.getProject();
     if (proj == nullptr)
@@ -2692,8 +2848,8 @@ bool PianoRollAccessibilityController::quickSnapSelectedNotes()
         }
         layer.snapSelectionPitch();
         owner_.repaint();
-        announce(TR("a11y.snapped")
-                     .replace("{pitch}", currentPropertyValueString(PropertyMode::Pitch)));
+        const auto value = currentPropertyValueString(PropertyMode::Pitch);
+        announce(valueOnly ? value : TR("a11y.snapped").replace("{pitch}", value));
         return true;
     }
 
@@ -2764,10 +2920,12 @@ bool PianoRollAccessibilityController::quickSnapSelectedNotes()
         owner_.repaint();
     }
 
-    announce(TR("a11y.snapped")
-                 .replace("{pitch}",
-                          MusicalSpeechFormatter::formatPitchAndCents(
-                              selected.front()->getAdjustedMidiNote(), refHz)));
+    if (valueOnly)
+        announce(currentPropertyValueString(activeProperty_));
+    else
+        announce(TR("a11y.snapped").replace(
+            "{pitch}", MusicalSpeechFormatter::formatPitchAndCents(
+                           selected.front()->getAdjustedMidiNote(), refHz)));
     return true;
 }
 
@@ -3420,7 +3578,8 @@ bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
             layer.restoreSelection(PolyphonicNoteLayer::RestoreAspect::amplitude);
         else if (activeProperty_ == PropertyMode::NoteStart ||
                  activeProperty_ == PropertyMode::NoteEnd ||
-                 activeProperty_ == PropertyMode::NoteDuration)
+                 activeProperty_ == PropertyMode::NoteDuration ||
+                 activeProperty_ == PropertyMode::NotePosition)
             layer.restoreSelection(PolyphonicNoteLayer::RestoreAspect::timing);
         else
             layer.restoreSelection(PolyphonicNoteLayer::RestoreAspect::pitch);
@@ -3452,6 +3611,7 @@ bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
         case PropertyMode::NoteStart:
         case PropertyMode::NoteEnd:
         case PropertyMode::NoteDuration:
+        case PropertyMode::NotePosition:
             owner_.resetNoteTiming(*primary);
             announce(TR("a11y.restored_timing")
                          .replace("{value}", currentPropertyValueString(activeProperty_)));

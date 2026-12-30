@@ -412,6 +412,7 @@
   "a11y.split_at_pitch_jump": "ピッチ変化点で分割、{pitch}",
   "a11y.chord_group": "コード、{count} ノート",
   "a11y.active": "アクティブ",
+  "a11y.prop.note_position": "ノート位置",
   "a11y.hint_edit_modifier": "編集には Ctrl+上下、セント微調整は Ctrl+Shift、半音移動は Ctrl+Alt を使用してください",
   "a11y.cmd.compare_reference": "リファレンストラックと比較",
   "a11y.ref.none": "リファレンストラックがピン留めされていません",

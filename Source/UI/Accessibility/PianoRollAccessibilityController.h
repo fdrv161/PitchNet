@@ -33,6 +33,7 @@ public:
         NoteStart,
         NoteEnd,
         NoteDuration,
+        NotePosition,
         PitchDrift,
         Vibrato,
         Formant,
@@ -102,6 +103,7 @@ private:
     void cycleProperty(int direction);
     void setPropertyMode(PropertyMode mode, bool speak = true);
     bool adjustActiveProperty(int direction, const juce::ModifierKeys& mods);
+    bool toggleOrActivateActiveProperty();
     bool adjustVocalPitchSemitones(float deltaSemitones, bool fineCents, bool bypassScaleSnap = false);
     bool adjustPitchChromaticStep(int direction);
     bool adjustVocalTiming(bool moveStart, bool moveEnd, int direction, bool coarse, bool bypassSnap);
@@ -113,7 +115,7 @@ private:
     // Direct musical commands
     bool auditionSelectedNote();
     void playSingleNoteAutoPreview(int startFrame, int endFrame);
-    bool quickSnapSelectedNotes();
+    bool quickSnapSelectedNotes(bool valueOnly = true);
     bool splitOrMergeSelectedNotes(bool merge);
     bool speakReferenceComparison() const;
     double getEffectiveCursorProjectSeconds() const;

@@ -414,6 +414,7 @@
   "a11y.split_at_pitch_jump": "Dividida no salto de altura, {pitch}",
   "a11y.chord_group": "acorde, {count} notas",
   "a11y.active": "ativa",
+  "a11y.prop.note_position": "Posição da nota",
   "a11y.hint_edit_modifier": "Use Ctrl+Cima ou Baixo para editar, Ctrl+Shift para cents, Ctrl+Alt para cromático",
   "a11y.cmd.compare_reference": "Comparar com faixa de referência",
   "a11y.ref.none": "Nenhuma faixa de referência fixada",

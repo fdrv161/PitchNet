@@ -412,6 +412,7 @@
   "a11y.split_at_pitch_jump": "피치 도약 지점에서 분할, {pitch}",
   "a11y.chord_group": "코드, {count}개 음표",
   "a11y.active": "활성",
+  "a11y.prop.note_position": "음표 위치",
   "a11y.hint_edit_modifier": "편집은 Ctrl+상하, 센트 미세 조정은 Ctrl+Shift, 반음 이동은 Ctrl+Alt를 사용하세요",
   "a11y.cmd.compare_reference": "레퍼런스 트랙과 비교",
   "a11y.ref.none": "고정된 레퍼런스 트랙 없음",
