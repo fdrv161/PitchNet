@@ -100,17 +100,23 @@ static void testLocalizationKeys()
 static void testStage1UiAccessibilityPolish()
 {
   ParameterPanel panel;
+  panel.setSize(320, 900);
   juce::Slider *brightness = nullptr;
+  juce::Slider *reference = nullptr;
   for (auto *child : panel.getChildren())
   {
     auto *slider = dynamic_cast<juce::Slider *>(child);
     if (slider != nullptr && slider->getMinimum() == 75.0 && slider->getMaximum() == 200.0)
-    {
       brightness = slider;
-      break;
-    }
+    else if (slider != nullptr && slider->getMinimum() == 420.0 && slider->getMaximum() == 450.0)
+      reference = slider;
   }
   CHECK(brightness != nullptr);
+  CHECK(reference != nullptr);
+  // SliderBox internal valueBox Label must not enter Tab order and spawn an unnamed TextEditor.
+  for (auto *child : reference->getChildren())
+    if (auto *label = dynamic_cast<juce::Label *>(child))
+      CHECK(!label->getWantsKeyboardFocus());
   CHECK(brightness->getWantsKeyboardFocus());
   CHECK(!brightness->getMouseClickGrabsKeyboardFocus());
 

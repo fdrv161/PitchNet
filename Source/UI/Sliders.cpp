@@ -11,10 +11,14 @@ public:
     {
         auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
 
+        label->setWantsKeyboardFocus(false);
         label->onEditorShow = [label, &slider]
         {
             if (auto* editor = label->getCurrentTextEditor())
             {
+                if (slider.getTitle().isNotEmpty())
+                    editor->setTitle(slider.getTitle());
+
                 if (const auto* sliderBox = dynamic_cast<SliderBox*>(&slider);
                     sliderBox != nullptr && sliderBox->shouldHideSuffixWhileEditing())
                 {
@@ -35,6 +39,20 @@ public:
                 editor->setColour(juce::CaretComponent::caretColourId,
                                   textColour);
             }
+        };
+
+        juce::Component::SafePointer<juce::Slider> safeSlider(&slider);
+        label->onEditorHide = [safeSlider]
+        {
+            if (safeSlider == nullptr ||
+                !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
+                !safeSlider->isShowing())
+                return;
+
+            const auto* focused = juce::Component::getCurrentlyFocusedComponent();
+            if (focused == nullptr || focused == safeSlider->getTopLevelComponent() ||
+                safeSlider->isParentOf(focused))
+                safeSlider->grabKeyboardFocus();
         };
 
         return label;
@@ -95,10 +113,28 @@ double SliderBox::snapValue(double attemptedValue, DragMode dragMode)
 
 bool SliderBox::keyPressed(const juce::KeyPress& key)
 {
-    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
-        AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
-        return true;
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    {
+        if (key.getKeyCode() == juce::KeyPress::returnKey &&
+            !key.getModifiers().isAnyModifierKeyDown())
+        {
+            showTextBox();
+            return true;
+        }
+        if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+            return true;
+    }
     return juce::Slider::keyPressed(key);
+}
+
+void SliderBox::resized()
+{
+    juce::Slider::resized();
+    // Keep Slider::setTextBoxStyle(..., false, ...) from adding the internal
+    // valueBox Label to the Tab order; keyboard users can press Enter to edit.
+    for (auto* child : getChildren())
+        if (auto* label = dynamic_cast<juce::Label*>(child))
+            label->setWantsKeyboardFocus(false);
 }
 
 void SliderBox::setEnabled(bool shouldBeEnabled)
