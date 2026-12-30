@@ -113,10 +113,37 @@ static void testStage1UiAccessibilityPolish()
   }
   CHECK(brightness != nullptr);
   CHECK(reference != nullptr);
-  // SliderBox internal valueBox Label must not enter Tab order and spawn an unnamed TextEditor.
-  for (auto *child : reference->getChildren())
-    if (auto *label = dynamic_cast<juce::Label *>(child))
-      CHECK(!label->getWantsKeyboardFocus());
+  MacroSlider macroSlider;
+  macroSlider.setTitle("Macro slider");
+  macroSlider.setSize(200, 24);
+  StyledSlider styledSlider;
+  styledSlider.setTitle("Styled slider");
+  styledSlider.setSize(200, 24);
+
+  juce::Slider *sliders[] = {reference, &macroSlider, &styledSlider};
+  for (auto *slider : sliders)
+  {
+    juce::Label *label = nullptr;
+    for (auto *child : slider->getChildren())
+      if ((label = dynamic_cast<juce::Label *>(child)) != nullptr)
+        break;
+
+    CHECK(label != nullptr);
+    CHECK(!label->getWantsKeyboardFocus());
+    CHECK(static_cast<bool>(label->onEditorShow));
+    CHECK(static_cast<bool>(label->onEditorHide));
+
+    slider->showTextBox();
+    auto *editor = label->getCurrentTextEditor();
+    CHECK(editor != nullptr);
+    CHECK(slider->getTitle().isNotEmpty());
+    CHECK(editor->getTitle() == slider->getTitle());
+
+    label->hideEditor(true);
+    CHECK(label->getCurrentTextEditor() == nullptr);
+    CHECK(!label->isCurrentlyModal());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+  }
   CHECK(brightness->getWantsKeyboardFocus());
   CHECK(!brightness->getMouseClickGrabsKeyboardFocus());
 

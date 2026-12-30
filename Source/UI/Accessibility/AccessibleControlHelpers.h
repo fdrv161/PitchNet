@@ -211,4 +211,61 @@ inline void restoreAccessibilityFocusAfterPopup(juce::Component& target,
     });
 }
 
+/**
+ * Restores keyboard and screen-reader (UIA) focus to a Slider after its inline
+ * Label TextEditor closes (Escape or Enter). Label::onEditorHide fires before
+ * JUCE destroys the TextEditor and calls exitModalState(0), so synchronous
+ * grabKeyboardFocus() is blocked while the Label is still modal. Deferring to
+ * the next message tick lets modal teardown finish and re-raises UIA focus.
+ */
+inline void restoreAccessibilityFocusAfterSliderEditor(juce::Slider& slider)
+{
+    if (!ScreenReaderAnnouncer::isScreenReaderActive())
+        return;
+
+    juce::Component::SafePointer<juce::Slider> safeSlider(&slider);
+    juce::MessageManager::callAsync([safeSlider]()
+    {
+        if (!ScreenReaderAnnouncer::isScreenReaderActive())
+            return;
+
+        auto* s = safeSlider.getComponent();
+        if (s == nullptr || !s->isShowing() || !s->isEnabled())
+            return;
+
+        if (!juce::Process::isForegroundProcess() ||
+            s->isCurrentlyBlockedByAnotherModalComponent())
+            return;
+
+        auto* peer = s->getPeer();
+        if (peer == nullptr || !peer->isFocused())
+            return;
+
+        // Leave focus alone if the user tabbed or clicked into another control.
+        auto* current = juce::Component::getCurrentlyFocusedComponent();
+        if (current != nullptr && current != s &&
+            current != s->getTopLevelComponent() &&
+            !s->isParentOf(current))
+            return;
+
+        if (s->hasKeyboardFocus(false))
+        {
+            if (auto* handler = s->getAccessibilityHandler())
+            {
+                handler->giveAwayFocus();
+                handler->grabFocus();
+            }
+        }
+        else
+        {
+            s->grabKeyboardFocus();
+            if (auto* handler = s->getAccessibilityHandler();
+                handler != nullptr && !handler->hasFocus(false))
+            {
+                handler->grabFocus();
+            }
+        }
+    });
+}
+
 } // namespace AccessibilityUI

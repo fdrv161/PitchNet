@@ -44,15 +44,8 @@ public:
         juce::Component::SafePointer<juce::Slider> safeSlider(&slider);
         label->onEditorHide = [safeSlider]
         {
-            if (safeSlider == nullptr ||
-                !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
-                !safeSlider->isShowing())
-                return;
-
-            const auto* focused = juce::Component::getCurrentlyFocusedComponent();
-            if (focused == nullptr || focused == safeSlider->getTopLevelComponent() ||
-                safeSlider->isParentOf(focused))
-                safeSlider->grabKeyboardFocus();
+            if (auto* s = safeSlider.getComponent())
+                AccessibilityUI::restoreAccessibilityFocusAfterSliderEditor(*s);
         };
 
         return label;

@@ -35,9 +35,32 @@ public:
     void resized() override
     {
         juce::Slider::resized();
+        juce::Component::SafePointer<juce::Slider> safeThis(this);
         for (auto* child : getChildren())
+        {
             if (auto* label = dynamic_cast<juce::Label*>(child))
+            {
                 label->setWantsKeyboardFocus(false);
+                if (!label->onEditorShow)
+                {
+                    label->onEditorShow = [label, safeThis]
+                    {
+                        if (auto* s = safeThis.getComponent())
+                            if (auto* editor = label->getCurrentTextEditor())
+                                if (s->getTitle().isNotEmpty())
+                                    editor->setTitle(s->getTitle());
+                    };
+                }
+                if (!label->onEditorHide)
+                {
+                    label->onEditorHide = [safeThis]
+                    {
+                        if (auto* s = safeThis.getComponent())
+                            AccessibilityUI::restoreAccessibilityFocusAfterSliderEditor(*s);
+                    };
+                }
+            }
+        }
     }
 
     bool keyPressed(const juce::KeyPress& key) override
@@ -105,15 +128,8 @@ public:
         juce::Component::SafePointer<juce::Slider> safeSlider(&slider);
         label->onEditorHide = [safeSlider]
         {
-            if (safeSlider == nullptr ||
-                !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
-                !safeSlider->isShowing())
-                return;
-
-            const auto* focused = juce::Component::getCurrentlyFocusedComponent();
-            if (focused == nullptr || focused == safeSlider->getTopLevelComponent() ||
-                safeSlider->isParentOf(focused))
-                safeSlider->grabKeyboardFocus();
+            if (auto* s = safeSlider.getComponent())
+                AccessibilityUI::restoreAccessibilityFocusAfterSliderEditor(*s);
         };
         return label;
     }
