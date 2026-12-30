@@ -47,15 +47,17 @@ public:
         setSize(400, 200);
     }
 
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        // Expose as a dialog so NVDA reads the prompt title before the focused OK button.
+        return std::make_unique<juce::AccessibilityHandler>(
+            *this, juce::AccessibilityRole::dialogWindow);
+    }
+
     void focusOkButton()
     {
         if (okButton != nullptr && okButton->isShowing())
-        {
             okButton->grabKeyboardFocus();
-            if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
-                AccessibilityUI::ScreenReaderAnnouncer::announce(
-                    *okButton, messageText.isNotEmpty() ? (titleText + ", " + messageText) : titleText, false);
-        }
     }
 
     bool keyPressed(const juce::KeyPress& key) override

@@ -16,6 +16,7 @@ class StyledSlider : public juce::Slider
 public:
     StyledSlider()
     {
+        setMouseClickGrabsKeyboardFocus(false);
         setSliderStyle(juce::Slider::LinearHorizontal);
         setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 20);
         applyStyle();
@@ -31,10 +32,27 @@ public:
         setColour(juce::Slider::textBoxOutlineColourId, APP_COLOR_BORDER_SUBTLE);
     }
 
+    void resized() override
+    {
+        juce::Slider::resized();
+        for (auto* child : getChildren())
+            if (auto* label = dynamic_cast<juce::Label*>(child))
+                label->setWantsKeyboardFocus(false);
+    }
+
     bool keyPressed(const juce::KeyPress& key) override
     {
-        if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
-            return true;
+        if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        {
+            if (key.getKeyCode() == juce::KeyPress::returnKey &&
+                !key.getModifiers().isAnyModifierKeyDown())
+            {
+                showTextBox();
+                return true;
+            }
+            if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+                return true;
+        }
         return juce::Slider::keyPressed(key);
     }
 };
@@ -66,10 +84,13 @@ public:
     {
         auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
         label->setComponentID("macroSliderValueBox");
-        label->onEditorShow = [label]
+        label->setWantsKeyboardFocus(false);
+        label->onEditorShow = [label, &slider]
         {
             if (auto* editor = label->getCurrentTextEditor())
             {
+                if (slider.getTitle().isNotEmpty())
+                    editor->setTitle(slider.getTitle());
                 const auto textColour =
                     editor->findColour(juce::TextEditor::textColourId);
                 editor->setColour(juce::TextEditor::highlightColourId,
@@ -80,6 +101,19 @@ public:
                                   juce::Colour(0xFF3C3C3Cu));
                 editor->setColour(juce::CaretComponent::caretColourId, textColour);
             }
+        };
+        juce::Component::SafePointer<juce::Slider> safeSlider(&slider);
+        label->onEditorHide = [safeSlider]
+        {
+            if (safeSlider == nullptr ||
+                !AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
+                !safeSlider->isShowing())
+                return;
+
+            const auto* focused = juce::Component::getCurrentlyFocusedComponent();
+            if (focused == nullptr || focused == safeSlider->getTopLevelComponent() ||
+                safeSlider->isParentOf(focused))
+                safeSlider->grabKeyboardFocus();
         };
         return label;
     }
@@ -117,6 +151,7 @@ class MacroSlider : public juce::Slider
 public:
     MacroSlider()
     {
+        setMouseClickGrabsKeyboardFocus(false);
         setSliderStyle(juce::Slider::LinearHorizontal);
         setTextBoxStyle(juce::Slider::TextBoxRight, false, 54, 22);
         setLookAndFeel(&MacroSliderLookAndFeel::getInstance());
@@ -161,10 +196,27 @@ public:
         updateText();
     }
 
+    void resized() override
+    {
+        juce::Slider::resized();
+        for (auto* child : getChildren())
+            if (auto* label = dynamic_cast<juce::Label*>(child))
+                label->setWantsKeyboardFocus(false);
+    }
+
     bool keyPressed(const juce::KeyPress& key) override
     {
-        if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
-            return true;
+        if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+        {
+            if (key.getKeyCode() == juce::KeyPress::returnKey &&
+                !key.getModifiers().isAnyModifierKeyDown())
+            {
+                showTextBox();
+                return true;
+            }
+            if (AccessibilityUI::handleAccessibleSliderKeyPress(*this, key))
+                return true;
+        }
         return juce::Slider::keyPressed(key);
     }
 

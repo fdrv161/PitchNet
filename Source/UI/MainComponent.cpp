@@ -234,13 +234,15 @@ public:
     {
       if (auto *p = safeThis.getComponent())
         if (p->isShowing() && !p->buttons.empty())
-        {
-          auto &firstButton = *p->buttons.front();
-          firstButton.grabKeyboardFocus();
-          if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() && p->message.isNotEmpty())
-            AccessibilityUI::ScreenReaderAnnouncer::announce(firstButton, p->message, false);
-        }
+          p->buttons.front()->grabKeyboardFocus();
     });
+  }
+
+  std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+  {
+    // Expose as a dialog so NVDA reads the prompt title before the focused button.
+    return std::make_unique<juce::AccessibilityHandler>(
+        *this, juce::AccessibilityRole::dialogWindow);
   }
 
   bool keyStateChanged(bool /*isKeyDown*/) override { return true; }
