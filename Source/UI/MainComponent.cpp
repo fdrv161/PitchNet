@@ -6438,6 +6438,22 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
 
 
   case CommandIDs::stop:
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+        info.invocationMethod == ApplicationCommandTarget::InvocationInfo::fromKeyPress &&
+        juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::escapeKey) &&
+        !juce::ModifierKeys::getCurrentModifiers().isAnyModifierKeyDown())
+    {
+      const auto *focused = juce::Component::getCurrentlyFocusedComponent();
+      const bool pianoRollFocused =
+          pianoRoll.hasKeyboardFocus(true) ||
+          focused == nullptr || focused == this || focused == getParentComponent();
+      if (pianoRollFocused)
+      {
+        if (auto* controller = pianoRoll.getAccessibilityController();
+            controller && controller->cancelPitchDrawingIfActive())
+          return true;
+      }
+    }
     this->stop();
     return true;
 

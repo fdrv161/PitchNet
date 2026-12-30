@@ -568,19 +568,7 @@ PianoRollComponent::PianoRollComponent()
   addAndMakeVisible(resetButton);
 
   pitchDrawingConfirmationPanel = std::make_unique<PitchDrawingConfirmationPanel>();
-  pitchDrawingConfirmationPanel->onApply = [this]
-  {
-    if (!pitchDrawingHandler_ || !pitchDrawingHandler_->apply())
-      return;
-
-    // The preview has already been rendered. Confirmation only promotes the
-    // current transient state into undo history and persistent project state.
-    invalidateBasePitchCache();
-    if (onPitchEdited)
-      onPitchEdited();
-    if (onPitchEditCommitted)
-      onPitchEditCommitted();
-  };
+  pitchDrawingConfirmationPanel->onApply = [this] { applyPitchDrawingPreview(); };
   pitchDrawingConfirmationPanel->onCancel = [this]
   {
     if (pitchDrawingHandler_)
@@ -5276,6 +5264,19 @@ void PianoRollComponent::reapplyBasePitchForNote(Note *note)
 
   // Trigger repaint
   repaint();
+}
+
+bool PianoRollComponent::applyPitchDrawingPreview()
+{
+  if (!pitchDrawingHandler_ || !pitchDrawingHandler_->apply())
+    return false;
+
+  invalidateBasePitchCache();
+  if (onPitchEdited)
+    onPitchEdited();
+  if (onPitchEditCommitted)
+    onPitchEditCommitted();
+  return true;
 }
 
 void PianoRollComponent::cancelPitchDrawingPreview()

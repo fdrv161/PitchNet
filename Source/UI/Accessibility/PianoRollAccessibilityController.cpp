@@ -115,11 +115,14 @@ PianoRollAccessibilityController::createAccessibilityHandler()
 
 void PianoRollAccessibilityController::announce(const juce::String& message, bool interrupt) const
 {
+    if (onAnnouncement)
+        onAnnouncement(message);
     ScreenReaderAnnouncer::announce(owner_, message, interrupt);
 }
 
 void PianoRollAccessibilityController::onProjectChanged()
 {
+    focusedDrawingAnchorId_ = -1;
     stopTimer();
     pendingKind_ = PendingKind::None;
     pendingProject_ = nullptr;
@@ -161,6 +164,13 @@ void PianoRollAccessibilityController::flushPendingCommit()
         pendingPolySelection_.clear();
         pendingPolySemitoneDelta_ = 0.0f;
         pendingPolyTargetGainDb_ = 0.0f;
+        return;
+    }
+
+    if (kind == PendingKind::PitchDrawingPreview)
+    {
+        if (auto* handler = owner_.getPitchDrawingHandler())
+            handler->flushPreviewToProject();
         return;
     }
 
@@ -680,6 +690,15 @@ juce::String PianoRollAccessibilityController::currentPropertyValueString(Proper
 
 juce::String PianoRollAccessibilityController::getFocusSummaryString() const
 {
+    if (isPitchDrawingModeActive() && owner_.hasUnappliedDrawing())
+    {
+        const auto anchors = owner_.getPitchDrawingHandler()->getAnchors();
+        if (!anchors.empty())
+            return formatDrawingAnchorAnnouncement(anchors, ensureFocusedDrawingAnchorId(anchors));
+    }
+    else
+        focusedDrawingAnchorId_ = -1;
+
     auto* proj = owner_.getProject();
     if (proj == nullptr)
         return TR("a11y.no_audio");
@@ -791,10 +810,20 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             return selectNoteAtPlayhead();
 
         case CommandIDs::a11ySnapPitch:
+            if (owner_.hasUnappliedDrawing())
+            {
+                announce(TR("a11y.pitch_drawing_blocked_edit"));
+                return true;
+            }
             flushPendingCommit();
             return quickSnapSelectedNotes();
 
         case CommandIDs::a11yCorrectPitchMacro:
+            if (owner_.hasUnappliedDrawing())
+            {
+                announce(TR("a11y.pitch_drawing_blocked_edit"));
+                return true;
+            }
             flushPendingCommit();
             if (onRequestPitchMacroPopup && !owner_.isPolyphonicActive())
             {
@@ -860,9 +889,19 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
         case CommandIDs::a11yPropSibilantBalance: setPropertyMode(PropertyMode::SibilantBalance); return true;
 
         case CommandIDs::a11yNudgePitchUpChromatic:
+            if (owner_.hasUnappliedDrawing())
+            {
+                announce(TR("a11y.pitch_drawing_blocked_edit"));
+                return true;
+            }
             return adjustPitchChromaticStep(1);
 
         case CommandIDs::a11yNudgePitchDownChromatic:
+            if (owner_.hasUnappliedDrawing())
+            {
+                announce(TR("a11y.pitch_drawing_blocked_edit"));
+                return true;
+            }
             return adjustPitchChromaticStep(-1);
 
         case CommandIDs::a11yNextOutOfTuneNote:
@@ -890,6 +929,247 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
     }
 }
 
+bool PianoRollAccessibilityController::isPitchDrawingModeActive() const
+{
+    return owner_.getEditMode() == EditMode::PitchDrawing && !owner_.isPolyphonicActive() &&
+           owner_.getPitchDrawingHandler() != nullptr;
+}
+
+int PianoRollAccessibilityController::ensureFocusedDrawingAnchorId(const DrawingAnchors& anchors) const
+{
+    if (std::none_of(anchors.begin(), anchors.end(),
+                     [this](const auto& a) { return a.id == focusedDrawingAnchorId_; }))
+        focusedDrawingAnchorId_ = anchors.empty() ? -1 : anchors.front().id;
+    return focusedDrawingAnchorId_;
+}
+
+int PianoRollAccessibilityController::focusedDrawingIndex(const DrawingAnchors& anchors) const
+{
+    const int id = ensureFocusedDrawingAnchorId(anchors);
+    const auto it = std::find_if(anchors.begin(), anchors.end(),
+                                 [id](const auto& a) { return a.id == id; });
+    return static_cast<int>(it - anchors.begin());
+}
+
+juce::String PianoRollAccessibilityController::formatDrawingAnchorPitch(float midi) const
+{
+    const auto* project = owner_.getProject();
+    if (project == nullptr)
+        return {};
+    return MusicalSpeechFormatter::formatPitchAndCents(
+        midi + project->getGlobalPitchOffset(), project->getPitchReferenceHz());
+}
+
+juce::String PianoRollAccessibilityController::formatDrawingAnchorAnnouncement(
+    const DrawingAnchors& anchors, int anchorId) const
+{
+    const auto it = std::find_if(anchors.begin(), anchors.end(),
+                                 [anchorId](const auto& a) { return a.id == anchorId; });
+    if (it == anchors.end())
+        return {};
+    return TR("a11y.pitch_drawing_point")
+        .replace("{index}", juce::String(static_cast<int>(it - anchors.begin()) + 1))
+        .replace("{total}", juce::String(static_cast<int>(anchors.size())))
+        .replace("{time}", formatProjectSeconds(framesToSeconds(it->frame)))
+        .replace("{pitch}", formatDrawingAnchorPitch(it->midi));
+}
+
+bool PianoRollAccessibilityController::addDrawingAnchorForKeyboard(bool initialFromSelectedNote)
+{
+    flushPendingCommit();
+    auto* handler = owner_.getPitchDrawingHandler();
+    const auto anchors = handler->getAnchors();
+    const auto notes = getOrderedVocalNotes();
+    if (notes.empty())
+    {
+        announce(TR("a11y.pitch_drawing_no_space"));
+        return true;
+    }
+
+    int first = 0;
+    int end = static_cast<int>(owner_.getProject()->getAudioData().f0.size());
+    int target = 0;
+    if (initialFromSelectedNote || anchors.empty())
+    {
+        int index = findFocusedVocalIndex(notes);
+        if (index < 0)
+            index = vocalFocusIndex_ >= 0 && vocalFocusIndex_ < static_cast<int>(notes.size())
+                        ? vocalFocusIndex_ : 0;
+        const auto* note = notes[index];
+        first = std::max(first, note->getStartFrame());
+        end = std::min(end, note->getEndFrame());
+        target = (first + end) / 2;
+    }
+    else
+    {
+        const auto i = static_cast<size_t>(focusedDrawingIndex(anchors));
+        target = anchors[i].frame + 4;
+        if (i + 1 < anchors.size() && target >= anchors[i + 1].frame)
+            target = (anchors[i].frame + anchors[i + 1].frame) / 2;
+    }
+
+    // Skip silent ranges rather than testing every frame in a long project.
+    int frame = -1;
+    float fallbackMidi = 0.0f;
+    for (int direction : {1, -1})
+    {
+        for (size_t n = 0; n < notes.size() && frame < 0; ++n)
+        {
+            const auto* note = notes[direction > 0 ? n : notes.size() - 1 - n];
+            const int lo = std::max(first, note->getStartFrame());
+            const int hi = std::min(end, note->getEndFrame());
+            for (int f = direction > 0 ? std::max(lo, target) : std::min(hi, target) - 1;
+                 f >= lo && f < hi; f += direction)
+            {
+                if (handler->canPlaceAnchorAtFrame(f) &&
+                    std::none_of(anchors.begin(), anchors.end(), [f](const auto& a) { return a.frame == f; }))
+                {
+                    frame = f;
+                    fallbackMidi = note->getMidiNote();
+                    break;
+                }
+            }
+        }
+    }
+    if (frame < 0)
+    {
+        announce(TR("a11y.pitch_drawing_no_space"));
+        return true;
+    }
+    focusedDrawingAnchorId_ = handler->addOrUpdateAnchorAtFrame(
+        frame, handler->getCurveMidiAtFrame(frame).value_or(fallbackMidi));
+    announce(formatDrawingAnchorAnnouncement(handler->getAnchors(), focusedDrawingAnchorId_));
+    return true;
+}
+
+bool PianoRollAccessibilityController::navigateDrawingAnchors(int direction, bool jumpToEdge)
+{
+    const auto anchors = owner_.getPitchDrawingHandler()->getAnchors();
+    const int index = focusedDrawingIndex(anchors);
+    const int last = static_cast<int>(anchors.size()) - 1;
+    const int next = jumpToEdge ? (direction > 0 ? last : 0) : index + direction;
+    if (next >= 0 && next <= last && next != index)
+    {
+        focusedDrawingAnchorId_ = anchors[next].id;
+        announce(formatDrawingAnchorAnnouncement(anchors, focusedDrawingAnchorId_));
+    }
+    return true;
+}
+
+void PianoRollAccessibilityController::moveDrawingAnchor(int frame, float midi)
+{
+    if (pendingKind_ != PendingKind::PitchDrawingPreview)
+        flushPendingCommit();
+    if (owner_.getPitchDrawingHandler()->moveAnchorById(focusedDrawingAnchorId_, frame, midi, false))
+    {
+        pendingKind_ = PendingKind::PitchDrawingPreview;
+        pendingProject_ = owner_.getProject();
+        startTimer(kCoalesceDelayMs);
+    }
+}
+
+bool PianoRollAccessibilityController::adjustDrawingAnchorTime(int direction, bool fine)
+{
+    auto* handler = owner_.getPitchDrawingHandler();
+    const auto anchors = handler->getAnchors();
+    const auto i = static_cast<size_t>(focusedDrawingIndex(anchors));
+    const auto& cur = anchors[i];
+    const int step = fine ? 1 : 4;
+    int frame = cur.frame;
+    for (int n = 0; n < step; ++n)
+    {
+        const int next = frame + direction;
+        if ((i > 0 && next <= anchors[i - 1].frame) ||
+            (i + 1 < anchors.size() && next >= anchors[i + 1].frame) ||
+            !handler->canPlaceAnchorAtFrame(next))
+            break;
+        frame = next;
+    }
+    if (frame != cur.frame)
+        moveDrawingAnchor(frame, cur.midi);
+    auto message = formatProjectSeconds(framesToSeconds(frame));
+    if (frame != cur.frame + direction * step)
+        message += " " + TR("a11y.limit");
+    announce(message);
+    return true;
+}
+
+bool PianoRollAccessibilityController::adjustDrawingAnchorPitch(int direction, bool fine, bool octave)
+{
+    const auto anchors = owner_.getPitchDrawingHandler()->getAnchors();
+    const auto& cur = anchors[focusedDrawingIndex(anchors)];
+    const float requested = cur.midi + direction * (octave ? 12.0f : fine ? 0.05f : 1.0f);
+    const float midi = juce::jlimit(float(MIN_MIDI_NOTE), float(MAX_MIDI_NOTE), requested);
+    if (midi != cur.midi)
+        moveDrawingAnchor(cur.frame, midi);
+    auto message = formatDrawingAnchorPitch(midi);
+    if (midi != requested)
+        message += " " + TR("a11y.limit");
+    announce(message);
+    return true;
+}
+
+bool PianoRollAccessibilityController::removeFocusedDrawingAnchor()
+{
+    flushPendingCommit();
+    auto* handler = owner_.getPitchDrawingHandler();
+    const auto index = static_cast<size_t>(focusedDrawingIndex(handler->getAnchors()));
+    handler->removeAnchorById(focusedDrawingAnchorId_);
+    const auto anchors = handler->getAnchors();
+    if (anchors.empty())
+    {
+        focusedDrawingAnchorId_ = -1;
+        announce(TR("a11y.pitch_drawing_cancelled"));
+    }
+    else
+    {
+        focusedDrawingAnchorId_ = anchors[std::min(index, anchors.size() - 1)].id;
+        announce(formatDrawingAnchorAnnouncement(anchors, focusedDrawingAnchorId_));
+    }
+    return true;
+}
+
+bool PianoRollAccessibilityController::applyDrawingFromKeyboard()
+{
+    flushPendingCommit();
+    if (!owner_.applyPitchDrawingPreview())
+    {
+        announce(TR("a11y.pitch_drawing_no_space"));
+        return true;
+    }
+    focusedDrawingAnchorId_ = -1;
+    if (!owner_.hasKeyboardFocus(true))
+        owner_.grabKeyboardFocus();
+    announce(TR("a11y.pitch_drawing_applied"));
+    return true;
+}
+
+bool PianoRollAccessibilityController::cancelPitchDrawingIfActive()
+{
+    return owner_.hasUnappliedDrawing() && cancelDrawingFromKeyboard();
+}
+
+bool PianoRollAccessibilityController::cancelDrawingFromKeyboard()
+{
+    // Discard any pending drawing preview without triggering a throwaway render.
+    if (pendingKind_ == PendingKind::PitchDrawingPreview)
+    {
+        stopTimer();
+        pendingKind_ = PendingKind::None;
+        pendingProject_ = nullptr;
+    }
+    else
+    {
+        flushPendingCommit();
+    }
+    owner_.cancelPitchDrawingPreview();
+    focusedDrawingAnchorId_ = -1;
+    if (!owner_.hasKeyboardFocus(true))
+        owner_.grabKeyboardFocus();
+    announce(TR("a11y.pitch_drawing_cancelled"));
+    return true;
+}
+
 bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
 {
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
@@ -900,6 +1180,47 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     const bool alt = mods.isAltDown();
     const bool shift = mods.isShiftDown();
     const int keyCode = key.getKeyCode();
+
+    const bool drawing = isPitchDrawingModeActive();
+    const bool hasPoints = drawing && owner_.hasUnappliedDrawing();
+    if (!hasPoints)
+        focusedDrawingAnchorId_ = -1;
+    using Key = juce::KeyPress;
+    if (drawing && !ctrl && !alt && (keyCode == Key::returnKey || keyCode == Key::insertKey))
+    {
+        if (hasPoints && !shift && keyCode == Key::returnKey)
+            return applyDrawingFromKeyboard();
+        return addDrawingAnchorForKeyboard(!hasPoints);
+    }
+    if (hasPoints)
+    {
+        if (!ctrl && !alt && !shift)
+        {
+            if (keyCode == Key::escapeKey)
+                return cancelDrawingFromKeyboard();
+            if (keyCode == Key::deleteKey || keyCode == Key::backspaceKey)
+                return removeFocusedDrawingAnchor();
+        }
+        if (!alt && (keyCode == Key::leftKey || keyCode == Key::rightKey))
+        {
+            const int dir = keyCode == Key::rightKey ? 1 : -1;
+            if (ctrl)
+                return adjustDrawingAnchorTime(dir, shift);
+            if (!shift)
+                return navigateDrawingAnchors(dir);
+            return true;
+        }
+        if (ctrl && !alt && !shift && (keyCode == Key::homeKey || keyCode == Key::endKey))
+            return navigateDrawingAnchors(keyCode == Key::endKey ? 1 : -1, true);
+        if (keyCode == Key::upKey || keyCode == Key::downKey)
+        {
+            const int dir = keyCode == Key::upKey ? 1 : -1;
+            if (ctrl && !alt)
+                return adjustDrawingAnchorPitch(dir, shift, false);
+            if (!ctrl && alt && shift)
+                return adjustDrawingAnchorPitch(dir, false, true);
+        }
+    }
 
     // Windows Applications / Menu key (0x5D) for Restore context menu
     if (!ctrl && !alt && keyCode == 0x5D)
@@ -2633,6 +2954,28 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
     if (proj == nullptr)
         return false;
 
+    if (isPitchDrawingModeActive() && owner_.hasUnappliedDrawing())
+    {
+        flushPendingCommit();
+        const auto anchors = owner_.getPitchDrawingHandler()->getAnchors();
+        if (!anchors.empty())
+        {
+            const auto& cur = anchors[static_cast<size_t>(focusedDrawingIndex(anchors))];
+            for (const auto* n : getOrderedVocalNotes())
+            {
+                if (cur.frame >= n->getStartFrame() && cur.frame < n->getEndFrame())
+                {
+                    owner_.setPreviewPlaybackState(true, n->getStartFrame(), n->getEndFrame());
+                    if (owner_.onPreviewRegionRequested)
+                        owner_.onPreviewRegionRequested(n->getStartFrame(), n->getEndFrame());
+                    announce(TR("a11y.preview_pitch")
+                                 .replace("{pitch}", formatDrawingAnchorPitch(cur.midi)));
+                    return true;
+                }
+            }
+        }
+    }
+
     const int refHz = proj->getPitchReferenceHz();
 
     if (owner_.isPolyphonicActive())
@@ -2773,6 +3116,11 @@ bool PianoRollAccessibilityController::quickSnapSelectedNotes()
 
 bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
 {
+    if (owner_.hasUnappliedDrawing())
+    {
+        announce(TR("a11y.pitch_drawing_blocked_edit"));
+        return true;
+    }
     auto* proj = owner_.getProject();
     if (proj == nullptr || owner_.isPolyphonicActive() || owner_.noteSplitter == nullptr)
         return false;
@@ -3390,6 +3738,11 @@ bool PianoRollAccessibilityController::speakReferenceComparison() const
 
 bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
 {
+    if (owner_.hasUnappliedDrawing())
+    {
+        announce(TR("a11y.pitch_drawing_blocked_edit"));
+        return true;
+    }
     auto* proj = owner_.getProject();
     if (proj == nullptr)
         return false;
@@ -3478,6 +3831,11 @@ bool PianoRollAccessibilityController::resetSelectedNotes(bool restoreAll)
 
 bool PianoRollAccessibilityController::openRestoreContextMenu()
 {
+    if (owner_.hasUnappliedDrawing())
+    {
+        announce(TR("a11y.pitch_drawing_blocked_edit"));
+        return true;
+    }
     auto* proj = owner_.getProject();
     if (proj == nullptr)
         return false;

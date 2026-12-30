@@ -1,4 +1,10 @@
 {
+  "a11y.limit": "(предел)",
+  "a11y.pitch_drawing_point": "Точка {index} из {total}, {time}, {pitch}",
+  "a11y.pitch_drawing_applied": "Кривая высоты тона применена",
+  "a11y.pitch_drawing_cancelled": "Рисование высоты тона отменено",
+  "a11y.pitch_drawing_no_space": "Нет свободного кадра вокальной ноты для новой точки",
+  "a11y.pitch_drawing_blocked_edit": "Сначала примените или отмените рисование высоты тона",
   "ai.allow": "Разрешить ИИ-приложениям правку",
   "ai.button_tooltip": "Доступ для ИИ",
   "ai.changed_many": "Изменено нот: {n}",

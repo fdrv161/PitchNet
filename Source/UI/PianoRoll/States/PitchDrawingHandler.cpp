@@ -15,9 +15,112 @@ PitchDrawingHandler::PitchDrawingHandler(PianoRollComponent& owner)
 {
 }
 
+bool PitchDrawingHandler::canPlaceAnchorAtFrame(int frame) const
+{
+  return owner_.project && frame >= 0 &&
+         static_cast<size_t>(frame) < owner_.project->getAudioData().f0.size() &&
+         frameBelongsToPitchNote(frame);
+}
+
+std::optional<float> PitchDrawingHandler::getCurveMidiAtFrame(int frame) const
+{
+  if (!owner_.project || frame < 0)
+    return std::nullopt;
+  const auto i = static_cast<size_t>(frame);
+  if (!previewMidiCurve.empty())
+  {
+    if (i < previewMidiCurve.size())
+      return previewMidiCurve[i];
+    return std::nullopt;
+  }
+  const auto& audio = owner_.project->getAudioData();
+  if (i >= audio.basePitch.size() || i >= audio.deltaPitch.size())
+    return std::nullopt;
+  return audio.basePitch[i] + audio.deltaPitch[i];
+}
+
+void PitchDrawingHandler::updatePreview(bool applyPreviewNow)
+{
+  sortAnchors();
+  rebuildPreview();
+  previewPending_ = true;
+  if (applyPreviewNow)
+    flushPreviewToProject();
+  notifyStateChanged();
+}
+
+void PitchDrawingHandler::flushPreviewToProject()
+{
+  if (previewPending_ && !anchors.empty())
+  {
+    previewPending_ = false;
+    applyPreviewToProject();
+  }
+}
+
+int PitchDrawingHandler::addOrUpdateAnchorAtFrame(int frame, float midi, bool applyPreviewNow)
+{
+  if (!canPlaceAnchorAtFrame(frame))
+    return -1;
+  captureOriginalCurveIfNeeded();
+  midi = juce::jlimit(float(MIN_MIDI_NOTE), float(MAX_MIDI_NOTE), midi);
+  auto it = std::find_if(anchors.begin(), anchors.end(),
+                         [frame](const Anchor& a) { return a.frame == frame; });
+  if (it == anchors.end())
+    it = anchors.insert(it, {nextAnchorId++, frame, midi});
+  else
+    it->midi = midi;
+  const int id = it->id;
+  updatePreview(applyPreviewNow);
+  return id;
+}
+
+bool PitchDrawingHandler::moveAnchorById(int id, int newFrame, float newMidi, bool applyPreviewNow)
+{
+  auto* anchor = findAnchorById(id);
+  if (!anchor || !owner_.project)
+    return false;
+  const int last = static_cast<int>(owner_.project->getAudioData().f0.size()) - 1;
+  if (last >= 0)
+  {
+    if (anchor != &anchors.front())
+      newFrame = std::max(newFrame, anchor[-1].frame + 1);
+    if (anchor != &anchors.back())
+      newFrame = std::min(newFrame, anchor[1].frame - 1);
+    newFrame = juce::jlimit(0, last, newFrame);
+    if (frameBelongsToPitchNote(newFrame))
+      anchor->frame = newFrame;
+  }
+  anchor->midi = juce::jlimit(float(MIN_MIDI_NOTE), float(MAX_MIDI_NOTE), newMidi);
+  updatePreview(applyPreviewNow);
+  return true;
+}
+
+bool PitchDrawingHandler::removeAnchorById(int id, bool applyPreviewNow)
+{
+  auto it = std::find_if(anchors.begin(), anchors.end(),
+                         [id](const Anchor& a) { return a.id == id; });
+  if (it == anchors.end())
+    return false;
+  anchors.erase(it);
+  if (hoveredAnchorId == id)
+    hoveredAnchorId = -1;
+  if (activeAnchorId == id)
+  {
+    activeAnchorId = -1;
+    dragging = dragMoved = false;
+  }
+  if (anchors.empty())
+    clearState(true);
+  else
+    updatePreview(applyPreviewNow);
+  return true;
+}
+
 bool PitchDrawingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
                               float worldY)
 {
+  flushPreviewToProject();
   if (e.mods.isPopupMenu())
     return removeAnchorAt(worldX, worldY);
 
@@ -146,6 +249,7 @@ bool PitchDrawingHandler::removeAnchorAt(float worldX, float worldY)
   if (hitId < 0)
     return false;
 
+  previewPending_ = false;
   anchors.erase(std::remove_if(anchors.begin(), anchors.end(),
                                [hitId](const Anchor& anchor)
                                { return anchor.id == hitId; }),
@@ -214,6 +318,7 @@ void PitchDrawingHandler::cancel()
 
 void PitchDrawingHandler::clearState(bool restoreNoteStates)
 {
+  previewPending_ = false;
   if (restoreNoteStates)
   {
     restoreOriginalNoteStates(true);
@@ -235,6 +340,7 @@ void PitchDrawingHandler::clearState(bool restoreNoteStates)
 
 bool PitchDrawingHandler::apply()
 {
+  flushPreviewToProject();
   if (!owner_.project || anchors.empty() || previewMidiCurve.empty())
     return false;
 
