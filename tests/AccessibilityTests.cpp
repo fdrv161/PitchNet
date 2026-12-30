@@ -1,5 +1,7 @@
+#include "../Source/UI/Accessibility/AccessibleControlHelpers.h"
 #include "../Source/UI/Accessibility/MusicalSpeechFormatter.h"
 #include "../Source/UI/Accessibility/PianoRollAccessibilityController.h"
+#include "../Source/UI/ParameterPanel.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "../Source/Utils/Localization.h"
@@ -61,6 +63,70 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
 
   Localization::getInstance().setLanguage("en");
+}
+
+static void testStage1UiAccessibilityPolish()
+{
+  ParameterPanel panel;
+  panel.setSize(320, 900);
+  juce::Slider *brightness = nullptr;
+  juce::Slider *reference = nullptr;
+  for (auto *child : panel.getChildren())
+  {
+    auto *slider = dynamic_cast<juce::Slider *>(child);
+    if (slider != nullptr && slider->getMinimum() == 75.0 && slider->getMaximum() == 200.0)
+      brightness = slider;
+    else if (slider != nullptr && slider->getMinimum() == 420.0 && slider->getMaximum() == 450.0)
+      reference = slider;
+  }
+  CHECK(brightness != nullptr);
+  CHECK(reference != nullptr);
+  MacroSlider macroSlider;
+  macroSlider.setTitle("Macro slider");
+  macroSlider.setSize(200, 24);
+  StyledSlider styledSlider;
+  styledSlider.setTitle("Styled slider");
+  styledSlider.setSize(200, 24);
+
+  juce::Slider *sliders[] = {reference, &macroSlider, &styledSlider};
+  for (auto *slider : sliders)
+  {
+    juce::Label *label = nullptr;
+    for (auto *child : slider->getChildren())
+      if ((label = dynamic_cast<juce::Label *>(child)) != nullptr)
+        break;
+
+    CHECK(label != nullptr);
+    CHECK(!label->getWantsKeyboardFocus());
+    CHECK(static_cast<bool>(label->onEditorShow));
+    CHECK(static_cast<bool>(label->onEditorHide));
+
+    slider->showTextBox();
+    auto *editor = label->getCurrentTextEditor();
+    CHECK(editor != nullptr);
+    CHECK(slider->getTitle().isNotEmpty());
+    CHECK(editor->getTitle() == slider->getTitle());
+
+    label->hideEditor(true);
+    CHECK(label->getCurrentTextEditor() == nullptr);
+    CHECK(!label->isCurrentlyModal());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+  }
+  CHECK(brightness->getWantsKeyboardFocus());
+  CHECK(!brightness->getMouseClickGrabsKeyboardFocus());
+
+  brightness->setValue(120.0, juce::dontSendNotification);
+  if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+  {
+    brightness->keyPressed(juce::KeyPress(juce::KeyPress::homeKey));
+    CHECK(brightness->getValue() == 120.0);
+  }
+  CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(*brightness, juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(brightness->getValue() == 121.0);
+  CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(*brightness, juce::KeyPress(juce::KeyPress::rightKey)));
+  CHECK(brightness->getValue() == 122.0);
+  CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(*brightness, juce::KeyPress(juce::KeyPress::backspaceKey)));
+  CHECK(brightness->getValue() == 100.0);
 }
 
 static void testControllerNavigationCoalescingAndUndo()
@@ -351,6 +417,7 @@ int main()
   juce::ScopedJuceInitialiser_GUI gui;
   testMusicalSpeechFormatter();
   testLocalizationKeys();
+  testStage1UiAccessibilityPolish();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
   testEdgesChromaticOutOfTuneAndCursorSplit();

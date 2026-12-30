@@ -215,9 +215,16 @@ private:
     juce::Label timelineGridLabel;
     CompactSelectionButton timelineGridButton { "1/4" };
     StyledToggleButton timelineDragSnapToggle;
+    class AccessibleBrightnessSlider final : public juce::Slider
+    {
+    public:
+        AccessibleBrightnessSlider();
+        bool keyPressed(const juce::KeyPress& key) override;
+    };
+
     juce::Label brightnessLabel;
     FloatingZoomSliderLookAndFeel brightnessSliderLookAndFeel;
-    juce::Slider brightnessSlider;
+    AccessibleBrightnessSlider brightnessSlider;
     StyledToggleButton showBreathsAndSibilanceToggle;
     StyledToggleButton showChordTrackToggle;
     // Opens the Preferences popup.

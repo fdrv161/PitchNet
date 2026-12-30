@@ -10,6 +10,7 @@ public:
 
     double snapValue(double attemptedValue, DragMode dragMode) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    void resized() override;
     void setEnabled(bool shouldBeEnabled);
     void setHideSuffixWhileEditing(bool shouldHide);
     bool shouldHideSuffixWhileEditing() const;

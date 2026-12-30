@@ -40,21 +40,29 @@ FourierFilterDialog::FourierFilterDialog(
   // Configure sliders
   lowpassSlider.setTitle(TR("fourier.lowpass"));
   lowpassSlider.setWantsKeyboardFocus(true);
+  lowpassSlider.setMouseClickGrabsKeyboardFocus(false);
   lowpassSlider.setRange(0.1, 20.0, 0.1);
   lowpassSlider.setTextValueSuffix(" Hz");
   lowpassSlider.setValue(8.0);  // Default
   lowpassSlider.setSliderStyle(juce::Slider::LinearHorizontal);
   lowpassSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+  for (auto* child : lowpassSlider.getChildren())
+    if (auto* label = dynamic_cast<juce::Label*>(child))
+      label->setWantsKeyboardFocus(false);
   lowpassSlider.onValueChange = [this]() { onSliderValueChanged(); };
   addAndMakeVisible(lowpassSlider);
 
   highpassSlider.setTitle(TR("fourier.highpass"));
   highpassSlider.setWantsKeyboardFocus(true);
+  highpassSlider.setMouseClickGrabsKeyboardFocus(false);
   highpassSlider.setRange(0.01, 10.0, 0.01);
   highpassSlider.setTextValueSuffix(" Hz");
   highpassSlider.setValue(0.5);  // Default
   highpassSlider.setSliderStyle(juce::Slider::LinearHorizontal);
   highpassSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 60, 20);
+  for (auto* child : highpassSlider.getChildren())
+    if (auto* label = dynamic_cast<juce::Label*>(child))
+      label->setWantsKeyboardFocus(false);
   highpassSlider.onValueChange = [this]() { onSliderValueChanged(); };
   addAndMakeVisible(highpassSlider);
 
