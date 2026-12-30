@@ -368,6 +368,7 @@ private:
   void mergeChordsAt(double boundarySeconds);
   /** Sets the chord segmentation as one undo step (empty: detect again). */
   void setChordSegmentation(std::vector<double> boundaries, const juce::String &name);
+  void showChordLaneMenu(std::function<void()> onChanged = {});
   void updateChordLaneHover(const juce::MouseEvent &e);
   // Dragging a chord's start or end where no chord is beside it (one undo
   // step at mouse up; the segmentation follows the pointer meanwhile). It
@@ -568,12 +569,7 @@ public:
   PolyphonicNoteLayer &getPolyphonicLayer() { return *polyphonicLayer; }
   /** Note assignment mode for a polyphonic take (Melodyne's): the take as
    *  analysed, with its candidates, and gestures that edit the detection. */
-  void setPolyphonicAssignmentMode(bool enabled)
-  {
-    flushPendingAccessibilityCommit();
-    polyphonicLayer->setAssignmentMode(enabled);
-    repaint();
-  }
+  void setPolyphonicAssignmentMode(bool enabled);
   bool isPolyphonicAssignmentMode() const { return polyphonicLayer->isAssignmentMode(); }
   /** The host's chord track (ARA), in host timeline seconds; empty: none,
    *  and the chord track shows the chords detected in the take. */

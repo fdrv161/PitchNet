@@ -236,6 +236,7 @@ void PianoRollAccessibilityController::onProjectChanged()
     focusedBreathKey_ = -1;
     breathNavigationMode_ = false;
     focusedChordIndex_ = -1;
+    focusedChordTime_ = -1.0;
     chordNavigationMode_ = false;
     validateProperty(activeProperty_, availableProperties());
 }
@@ -786,6 +787,7 @@ juce::String PianoRollAccessibilityController::currentPropertyValueString(Proper
 
 juce::String PianoRollAccessibilityController::getFocusSummaryString() const
 {
+    ensureChordNavigationValid();
     if (isPitchDrawingModeActive() && owner_.hasUnappliedDrawing())
     {
         const auto anchors = owner_.getPitchDrawingHandler()->getAnchors();
@@ -794,10 +796,19 @@ juce::String PianoRollAccessibilityController::getFocusSummaryString() const
     }
     else
         focusedDrawingAnchorId_ = -1;
-
     auto* proj = owner_.getProject();
     if (proj == nullptr)
         return TR("a11y.no_audio");
+
+    if (chordNavigationMode_ && owner_.chordLane != nullptr)
+    {
+        const auto& spans = owner_.chordLane->getChords(owner_.getChordGrid());
+        if (!spans.empty())
+        {
+            const int idx = juce::jlimit(0, static_cast<int>(spans.size()) - 1, focusedChordIndex_);
+            return describeChordSpan(spans[static_cast<size_t>(idx)]);
+        }
+    }
 
     const int refHz = proj->getPitchReferenceHz();
     if (owner_.isPolyphonicActive())
@@ -965,6 +976,7 @@ juce::String PianoRollAccessibilityController::editLoop(juce::CommandID commandI
 
 bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
 {
+    ensureChordNavigationValid();
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
         return false;
 
@@ -1052,6 +1064,8 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
                 return true;
             }
             flushPendingCommit();
+            if (chordNavigationMode_)
+                return true;
             return quickSnapSelectedNotes(/*valueOnly=*/false);
 
         case CommandIDs::a11yCorrectPitchMacro:
@@ -1061,6 +1075,8 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
                 return true;
             }
             flushPendingCommit();
+            if (chordNavigationMode_)
+                return true;
             if (onRequestPitchMacroPopup && !owner_.isPolyphonicActive())
             {
                 onRequestPitchMacroPopup();
@@ -1078,10 +1094,14 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
 
         case CommandIDs::a11yResetProperty:
             flushPendingCommit();
+            if (chordNavigationMode_)
+                return true;
             return resetSelectedNotes(false);
 
         case CommandIDs::a11yResetAllEdits:
             flushPendingCommit();
+            if (chordNavigationMode_)
+                return true;
             return resetSelectedNotes(true);
 
         case CommandIDs::a11yToggleBreathMode:
@@ -1110,13 +1130,20 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             {
                 chordNavigationMode_ = false;
                 focusedChordIndex_ = -1;
+                focusedChordTime_ = -1.0;
                 announce(TR("a11y.chord_lane_hidden"));
+                return true;
+            }
+            if (owner_.isPolyphonicAssignmentMode())
+            {
+                announce(TR("a11y.leave_assignment_mode"));
                 return true;
             }
             breathNavigationMode_ = false;
             focusedBreathKey_ = -1;
             chordNavigationMode_ = !chordNavigationMode_;
             focusedChordIndex_ = -1;
+            focusedChordTime_ = -1.0;
             announce(chordNavigationMode_ ? TR("a11y.chord_mode_on")
                                           : TR("a11y.chord_mode_off"));
             return true;
@@ -1138,6 +1165,8 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
                 announce(TR("a11y.pitch_drawing_blocked_edit"));
                 return true;
             }
+            if (chordNavigationMode_)
+                return true;
             return adjustPitchChromaticStep(1);
 
         case CommandIDs::a11yNudgePitchDownChromatic:
@@ -1146,6 +1175,8 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
                 announce(TR("a11y.pitch_drawing_blocked_edit"));
                 return true;
             }
+            if (chordNavigationMode_)
+                return true;
             return adjustPitchChromaticStep(-1);
 
         case CommandIDs::a11yNextOutOfTuneNote:
@@ -1423,6 +1454,7 @@ bool PianoRollAccessibilityController::cancelDrawingFromKeyboard()
 
 bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
 {
+    ensureChordNavigationValid();
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
         return false;
 
@@ -1485,21 +1517,21 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     // Command/Ctrl-based navigation and editing (avoids conflicts with DAW cursor keys)
     if (ctrl && !alt)
     {
-        if (keyCode == juce::KeyPress::homeKey)
+        if (keyCode == juce::KeyPress::homeKey || keyCode == juce::KeyPress::endKey)
         {
             flushPendingCommit();
-            return navigateFirstOrLast(false);
+            const bool toLast = keyCode == juce::KeyPress::endKey;
+            if (chordNavigationMode_)
+                return navigateChords(toLast ? 1 : -1, true);
+            return navigateFirstOrLast(toLast);
         }
-        if (keyCode == juce::KeyPress::endKey)
-        {
-            flushPendingCommit();
-            return navigateFirstOrLast(true);
-        }
-        // Ctrl+Left/Right = note end, Ctrl+Shift+Left/Right = note start
+        // Ctrl+Left/Right edits the end; Ctrl+Shift+Left/Right edits the start.
         if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
         {
             flushPendingCommit();
             const int dir = keyCode == juce::KeyPress::rightKey ? 1 : -1;
+            if (chordNavigationMode_)
+                return adjustFocusedChordBoundary(shift, dir);
             const bool editStart = shift;
             const bool editEnd = !shift;
             if (owner_.isPolyphonicActive())
@@ -1512,6 +1544,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         // Ctrl+Up/Down = standard edit step, Ctrl+Shift+Up/Down = fine step (1 cent / fine)
         if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
         {
+            if (chordNavigationMode_)
+                return true;
             const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
             return adjustActiveProperty(dir, mods);
         }
@@ -1524,6 +1558,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     {
         if (shift && (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey))
         {
+            if (chordNavigationMode_)
+                return true;
             const int dir = keyCode == juce::KeyPress::upKey ? 1 : -1;
             return adjustActiveProperty(dir, mods);
         }
@@ -1548,6 +1584,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
 
     if (keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey)
     {
+        if (chordNavigationMode_)
+            return true;
         // Plain Up/Down do not edit notes accidentally; instead they remind the user
         // of the modifier shortcut.
         announce(localizeModifierNames(TR("a11y.hint_edit_modifier")));
@@ -1566,6 +1604,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     if (keyCode == juce::KeyPress::deleteKey || keyCode == juce::KeyPress::backspaceKey)
     {
         flushPendingCommit();
+        if (chordNavigationMode_)
+            return true;
         if (owner_.isPolyphonicActive())
         {
             auto& layer = owner_.getPolyphonicLayer();
@@ -1968,7 +2008,84 @@ bool PianoRollAccessibilityController::navigateBreaths(int direction)
     return true;
 }
 
-bool PianoRollAccessibilityController::navigateChords(int direction)
+void PianoRollAccessibilityController::ensureChordNavigationValid() const
+{
+    if (chordNavigationMode_ && (!owner_.isChordLaneVisible() || owner_.isPolyphonicAssignmentMode()))
+    {
+        chordNavigationMode_ = false;
+        focusedChordIndex_ = -1;
+        focusedChordTime_ = -1.0;
+    }
+}
+
+void PianoRollAccessibilityController::onChordSegmentationChanged()
+{
+    ensureChordNavigationValid();
+    if (!chordNavigationMode_ || owner_.chordLane == nullptr || focusedChordTime_ < 0.0)
+        return;
+    focusedChordIndex_ = findChordIndexAtTime(focusedChordTime_);
+    const auto& spans = owner_.chordLane->getChords(owner_.getChordGrid());
+    if (focusedChordIndex_ >= 0 && focusedChordIndex_ < static_cast<int>(spans.size()))
+    {
+        const auto& s = spans[static_cast<size_t>(focusedChordIndex_)];
+        focusedChordTime_ = 0.5 * (s.startSeconds + s.endSeconds);
+    }
+}
+
+bool PianoRollAccessibilityController::canEditChords() const
+{
+    return owner_.isChordLaneVisible() && owner_.isPolyphonicActive() &&
+           !owner_.isPolyphonicAssignmentMode() && owner_.getProject() != nullptr &&
+           owner_.chordLane != nullptr && !owner_.chordLane->showsHostChords();
+}
+
+bool PianoRollAccessibilityController::announceChordEditRefusal() const
+{
+    if (owner_.chordLane == nullptr)
+        announce(TR("a11y.no_chords"));
+    else if (owner_.chordLane->showsHostChords())
+        announce(TR("a11y.host_chords_readonly"));
+    else if (owner_.isPolyphonicAssignmentMode())
+        announce(TR("a11y.leave_assignment_mode"));
+    else if (!owner_.isPolyphonicActive())
+        return false;
+    else
+        announce(TR("a11y.no_chords"));
+    return true;
+}
+
+juce::String PianoRollAccessibilityController::describeChordSpan(const polyphonic::ChordSpan& span,
+                                                                 const juce::String& format) const
+{
+    const juce::String chord = polyphonic::chordName(span.chord, owner_.chordLane->prefersFlats());
+    const double startSec = std::isfinite(span.startSeconds) ? span.startSeconds : 0.0;
+    return (format.isEmpty() ? TR("a11y.chord_item") : format)
+        .replace("{chord}", chord.isEmpty() ? TR("a11y.chord_none") : chord)
+        .replace("{time}", formatProjectSeconds(startSec));
+}
+
+int PianoRollAccessibilityController::findChordIndexAtTime(double projectSeconds) const
+{
+    const auto& spans = owner_.chordLane->getChords(owner_.getChordGrid());
+    int nearest = -1;
+    double nearestDistance = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < spans.size(); ++i)
+    {
+        const auto& span = spans[i];
+        if (projectSeconds >= span.startSeconds && projectSeconds < span.endSeconds)
+            return static_cast<int>(i);
+        const double distance = std::max(span.startSeconds - projectSeconds,
+                                         projectSeconds - span.endSeconds);
+        if (nearest < 0 || distance < nearestDistance)
+        {
+            nearest = static_cast<int>(i);
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+}
+
+bool PianoRollAccessibilityController::navigateChords(int direction, bool jumpToEdge)
 {
     auto* proj = owner_.getProject();
     if (proj == nullptr || owner_.chordLane == nullptr)
@@ -1982,7 +2099,9 @@ bool PianoRollAccessibilityController::navigateChords(int direction)
     }
 
     int nextIdx = 0;
-    if (focusedChordIndex_ < 0 || focusedChordIndex_ >= static_cast<int>(spans.size()))
+    if (jumpToEdge)
+        nextIdx = direction < 0 ? 0 : static_cast<int>(spans.size()) - 1;
+    else if (focusedChordIndex_ < 0 || focusedChordIndex_ >= static_cast<int>(spans.size()))
         nextIdx = direction >= 0 ? 0 : static_cast<int>(spans.size()) - 1;
     else
     {
@@ -1995,12 +2114,168 @@ bool PianoRollAccessibilityController::navigateChords(int direction)
     const auto& span = spans[static_cast<size_t>(nextIdx)];
     const double startSec = std::isfinite(span.startSeconds) ? span.startSeconds : 0.0;
     const double endSec = std::isfinite(span.endSeconds) ? span.endSeconds : (startSec + 1.0);
+    focusedChordTime_ = 0.5 * (startSec + endSec);
     ensureNoteVisibleInViewport(startSec, endSec, 60.0f);
 
-    const juce::String chordLabel = polyphonic::chordName(span.chord, owner_.chordLane->prefersFlats());
-    announce(TR("a11y.chord_item")
-                 .replace("{chord}", chordLabel.isEmpty() ? TR("a11y.chord_none") : chordLabel)
-                 .replace("{time}", formatProjectSeconds(startSec)));
+    if (autoPreviewOnNavigate_)
+    {
+        const double previewEnd = std::min(endSec, startSec + 0.6);
+        const int startFrame = std::max(0, secondsToFrames(static_cast<float>(startSec)));
+        const int endFrame = std::max(startFrame + 1, secondsToFrames(static_cast<float>(previewEnd)));
+        playSingleNoteAutoPreview(startFrame, endFrame);
+    }
+
+    announce(describeChordSpan(span));
+    return true;
+}
+
+bool PianoRollAccessibilityController::splitOrMergeFocusedChord(bool merge)
+{
+    if (!canEditChords())
+        return announceChordEditRefusal();
+
+    auto& lane = *owner_.chordLane;
+    const auto grid = owner_.getChordGrid();
+    const auto& spans = lane.getChords(grid);
+    const auto beforeCount = spans.size();
+    if (beforeCount == 0)
+    {
+        announce(TR("a11y.no_chords"));
+        return true;
+    }
+
+    const int idx = juce::jlimit(0, static_cast<int>(beforeCount) - 1, focusedChordIndex_);
+    const auto span = spans[static_cast<size_t>(idx)];
+    double anchorTime = span.startSeconds;
+    if (!merge)
+    {
+        const double cursor = getEffectiveCursorProjectSeconds();
+        std::optional<double> splitTime;
+        if (cursor > span.startSeconds && cursor < span.endSeconds)
+            splitTime = owner_.chordSplitTime(cursor, span);
+        if (!splitTime)
+            splitTime = owner_.chordSplitTime(0.5 * (span.startSeconds + span.endSeconds), span);
+        if (!splitTime)
+        {
+            announce(TR("a11y.chord_too_short"));
+            return true;
+        }
+        anchorTime = *splitTime;
+        owner_.splitChordAt(anchorTime);
+    }
+    else
+    {
+        const auto boundaries = lane.isSegmentedByUser() ? owner_.getProject()->getChordBoundaries()
+                                                          : lane.getShownBoundaries(grid);
+        if (beforeCount < 2 || boundaries.size() < 3)
+        {
+            announce(TR("a11y.chord_cannot_merge"));
+            return true;
+        }
+        const auto interiorEnd = std::prev(boundaries.end());
+        const auto findInterior = [&](double edge) {
+            return std::find_if(std::next(boundaries.begin()), interiorEnd,
+                                [edge](double t) { return std::abs(t - edge) < 1.0e-6; });
+        };
+        auto boundary = idx > 0 ? findInterior(span.startSeconds) : interiorEnd;
+        if (boundary == interiorEnd)
+            boundary = findInterior(span.endSeconds);
+        if (boundary == interiorEnd)
+        {
+            announce(TR("a11y.chord_cannot_merge"));
+            return true;
+        }
+        owner_.mergeChordsAt(*boundary);
+    }
+
+    const auto& newSpans = lane.getChords(grid);
+    if (newSpans.empty() || newSpans.size() == beforeCount)
+    {
+        announce(merge ? TR("a11y.chord_cannot_merge") : TR("a11y.chord_too_short"));
+        return true;
+    }
+    focusedChordIndex_ = findChordIndexAtTime(anchorTime);
+    const auto& focusedSpan = newSpans[static_cast<size_t>(focusedChordIndex_)];
+    focusedChordTime_ = 0.5 * (focusedSpan.startSeconds + focusedSpan.endSeconds);
+    announce(describeChordSpan(focusedSpan,
+                               merge ? TR("a11y.chord_merged") : TR("a11y.chord_split")));
+    return true;
+}
+
+bool PianoRollAccessibilityController::adjustFocusedChordBoundary(bool editStart, int direction)
+{
+    if (!canEditChords())
+        return announceChordEditRefusal();
+
+    auto& lane = *owner_.chordLane;
+    auto& project = *owner_.getProject();
+    const auto grid = owner_.getChordGrid();
+    const auto& spans = lane.getChords(grid);
+    if (spans.empty())
+    {
+        announce(TR("a11y.no_chords"));
+        return true;
+    }
+
+    focusedChordIndex_ = juce::jlimit(0, static_cast<int>(spans.size()) - 1, focusedChordIndex_);
+    const auto span = spans[static_cast<size_t>(focusedChordIndex_)];
+    const double targetEdge = editStart ? span.startSeconds : span.endSeconds;
+    auto boundaries = lane.isSegmentedByUser() ? project.getChordBoundaries() : lane.getShownBoundaries(grid);
+    const auto boundary = std::find_if(boundaries.begin(), boundaries.end(), [targetEdge](double t) {
+        return std::abs(t - targetEdge) < 1.0e-6;
+    });
+    const auto i = static_cast<size_t>(boundary - boundaries.begin());
+    if (boundary == boundaries.end() || (editStart ? i + 1 >= boundaries.size() : i == 0))
+    {
+        announce(TR("a11y.chord_cannot_resize"));
+        return true;
+    }
+
+    constexpr double minChord = 0.05;
+    double step = owner_.timelineDisplayMode == TimelineDisplayMode::Beats
+                    ? owner_.getTimelineGridSeconds() : minChord;
+    if (step <= 0.0)
+        step = minChord;
+
+    // Keep at least minChord for an adjacent chord sharing this boundary, while
+    // still allowing an edge next to silence to close a gap.
+    const bool sharedWithPrev = editStart && focusedChordIndex_ > 0 &&
+        std::abs(spans[static_cast<size_t>(focusedChordIndex_ - 1)].endSeconds - targetEdge) < 1.0e-6;
+    const bool sharedWithNext = !editStart && focusedChordIndex_ + 1 < static_cast<int>(spans.size()) &&
+        std::abs(spans[static_cast<size_t>(focusedChordIndex_ + 1)].startSeconds - targetEdge) < 1.0e-6;
+
+    const double lo = editStart ? (i > 0 ? boundaries[i - 1] + (sharedWithPrev ? minChord : 0.0)
+                                         : owner_.getTimelineStart())
+                                : boundaries[i - 1] + minChord;
+    const double audioDuration = project.getAudioData().getDuration();
+    const double hi = editStart ? boundaries[i + 1] - minChord
+                                : i + 1 < boundaries.size()
+                                      ? boundaries[i + 1] - (sharedWithNext ? minChord : 0.0)
+                                      : audioDuration > 0.0 ? std::max(lo, audioDuration)
+                                                            : std::numeric_limits<double>::max();
+    if (lo > hi)
+    {
+        announce(TR("a11y.chord_cannot_resize"));
+        return true;
+    }
+
+    const double requested = *boundary + direction * step;
+    const double clamped = juce::jlimit(lo, hi, requested);
+    const bool hitLimit = std::abs(clamped - requested) > 1.0e-6;
+    if (std::abs(clamped - *boundary) > 1.0e-6)
+    {
+        *boundary = clamped;
+        boundaries.erase(std::unique(boundaries.begin(), boundaries.end()), boundaries.end());
+        owner_.setChordSegmentation(std::move(boundaries), TR("chord_track.resize"));
+        focusedChordIndex_ = findChordIndexAtTime(editStart ? clamped : span.startSeconds);
+        const auto& updatedSpans = lane.getChords(grid);
+        if (focusedChordIndex_ >= 0 && focusedChordIndex_ < static_cast<int>(updatedSpans.size()))
+        {
+            const auto& s = updatedSpans[static_cast<size_t>(focusedChordIndex_)];
+            focusedChordTime_ = 0.5 * (s.startSeconds + s.endSeconds);
+        }
+    }
+    announce(formatProjectSeconds(clamped) + (hitLimit ? " " + TR("a11y.limit") : juce::String{}));
     return true;
 }
 
@@ -3432,6 +3707,26 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
         }
     }
 
+    if (chordNavigationMode_ && owner_.isChordLaneVisible() && owner_.chordLane != nullptr)
+    {
+        const auto& spans = owner_.chordLane->getChords(owner_.getChordGrid());
+        if (spans.empty())
+        {
+            announce(TR("a11y.no_chords"));
+            return true;
+        }
+        focusedChordIndex_ = juce::jlimit(0, static_cast<int>(spans.size()) - 1,
+                                          focusedChordIndex_ < 0 ? 0 : focusedChordIndex_);
+        const auto& span = spans[static_cast<size_t>(focusedChordIndex_)];
+        const double startSec = std::isfinite(span.startSeconds) ? span.startSeconds : 0.0;
+        const double endSec = std::isfinite(span.endSeconds) ? span.endSeconds : (startSec + 1.0);
+        const int startFrame = std::max(0, secondsToFrames(static_cast<float>(startSec)));
+        const int endFrame = std::max(startFrame + 1, secondsToFrames(static_cast<float>(endSec)));
+        playSingleNoteAutoPreview(startFrame, endFrame);
+        announce(describeChordSpan(span));
+        return true;
+    }
+
     const int refHz = proj->getPitchReferenceHz();
 
     if (owner_.isPolyphonicActive())
@@ -3580,8 +3875,12 @@ bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
         announce(TR("a11y.pitch_drawing_blocked_edit"));
         return true;
     }
+    if (chordNavigationMode_ && splitOrMergeFocusedChord(merge))
+        return true;
+    if (owner_.isPolyphonicActive())
+        return true;
     auto* proj = owner_.getProject();
-    if (proj == nullptr || owner_.isPolyphonicActive() || owner_.noteSplitter == nullptr)
+    if (proj == nullptr || owner_.noteSplitter == nullptr)
         return false;
 
     auto selected = proj->getSelectedNotes();
@@ -4693,6 +4992,30 @@ bool PianoRollAccessibilityController::openRestoreContextMenu()
         return true;
     }
     auto* proj = owner_.getProject();
+    if (chordNavigationMode_)
+    {
+        if (!canEditChords())
+            return announceChordEditRefusal();
+        if (!owner_.chordLane->isSegmentedByUser())
+        {
+            announce(TR("a11y.chord_already_detected"));
+            return true;
+        }
+
+        const auto& spans = owner_.chordLane->getChords(owner_.getChordGrid());
+        const auto anchor = spans.empty() ? getEffectiveCursorProjectSeconds()
+            : spans[static_cast<size_t>(juce::jlimit(0, static_cast<int>(spans.size()) - 1,
+                                                    focusedChordIndex_))].startSeconds;
+        juce::Component::SafePointer<PianoRollComponent> safeOwner(&owner_);
+        owner_.showChordLaneMenu([safeOwner, proj, anchor] {
+            if (safeOwner != nullptr && safeOwner->getProject() == proj)
+                if (auto* controller = safeOwner->getAccessibilityController();
+                    controller != nullptr && controller->chordNavigationMode_)
+                    controller->focusedChordIndex_ = controller->findChordIndexAtTime(anchor);
+        });
+        return true;
+    }
+
     if (proj == nullptr)
         return false;
 

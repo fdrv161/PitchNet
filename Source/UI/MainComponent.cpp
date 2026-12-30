@@ -6443,12 +6443,12 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11ySplitNote:
         result.setInfo(TR("a11y.cmd.split_note"), TR("a11y.cmd.split_note"), a11yCat, 0);
         result.addDefaultKeypress('k', juce::ModifierKeys::noModifiers);
-        result.setActive(a11yActive && project != nullptr && !pianoRoll.isPolyphonicActive());
+        result.setActive(a11yActive && project != nullptr);
         break;
       case CommandIDs::a11yMergeNotes:
         result.setInfo(TR("a11y.cmd.merge_notes"), TR("a11y.cmd.merge_notes"), a11yCat, 0);
         result.addDefaultKeypress('k', juce::ModifierKeys::shiftModifier);
-        result.setActive(a11yActive && project != nullptr && !pianoRoll.isPolyphonicActive());
+        result.setActive(a11yActive && project != nullptr);
         break;
       case CommandIDs::a11yResetProperty:
         result.setInfo(TR("a11y.cmd.reset_property"), TR("a11y.cmd.reset_property"), a11yCat, 0);

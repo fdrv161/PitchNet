@@ -13,6 +13,7 @@
 #include <vector>
 
 class PianoRollComponent;
+namespace polyphonic { struct ChordSpan; }
 
 namespace AccessibilityUI
 {
@@ -87,6 +88,7 @@ public:
     std::function<void(bool reverse)> onCycleLandmarkFocus;
 
 private:
+    friend class ::PianoRollComponent;
     enum class PendingKind
     {
         None,
@@ -126,8 +128,17 @@ private:
     bool stepPlayhead(int direction, bool fullBar);
     bool movePlayheadToSelectedNote();
     bool selectNoteAtPlayhead();
-    bool navigateChords(int direction);
+    bool navigateChords(int direction, bool jumpToEdge = false);
     bool activateFocusedChordEditor();
+    void ensureChordNavigationValid() const;
+    void onChordSegmentationChanged();
+    bool canEditChords() const;
+    bool announceChordEditRefusal() const;
+    juce::String describeChordSpan(const polyphonic::ChordSpan& span,
+                                   const juce::String& format = {}) const;
+    int findChordIndexAtTime(double projectSeconds) const;
+    bool splitOrMergeFocusedChord(bool merge);
+    bool adjustFocusedChordBoundary(bool editStart, int direction);
     bool navigateBreaths(int direction);
 
     // Property selection & adjustment
@@ -192,11 +203,12 @@ private:
     int polyAnchorOrderIndex_ = -1;
     int polyFocusOrderIndex_ = -1;
     int focusedBreathKey_ = -1;
-    int focusedChordIndex_ = -1;
+    mutable int focusedChordIndex_ = -1;
+    mutable double focusedChordTime_ = -1.0;
     mutable int focusedDrawingAnchorId_ = -1;
 
     bool breathNavigationMode_ = false;
-    bool chordNavigationMode_ = false;
+    mutable bool chordNavigationMode_ = false;
     bool autoPreviewOnNavigate_ = true;
 
     // Coalesced keyboard nudge commit state (prevents vocoder/undo thrashing on key repeat)

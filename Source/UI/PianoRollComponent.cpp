@@ -617,6 +617,8 @@ void PianoRollComponent::syncChordLaneVisibility()
     chordLane->setHover(std::nullopt, std::nullopt);
   }
   coordMapper->setChordLaneVisible(visible);
+  if (accessibilityController)
+    accessibilityController->ensureChordNavigationValid();
   // The canvas, its scroll bar and its visible pitch range move with it.
   resized();
   repaint();
@@ -2561,23 +2563,7 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     const double time = xToTime(adjustedX);
     if (e.mods.isPopupMenu())
     {
-      if (chordLane->isSegmentedByUser())
-      {
-        juce::PopupMenu menu;
-        menu.setLookAndFeel(&canvasPopupMenu::getLookAndFeel());
-        menu.addItem(1, TR("chord_track.detect_again"));
-        juce::Component::SafePointer<PianoRollComponent> safeThis(this);
-        menu.showMenuAsync(juce::PopupMenu::Options().withDeletionCheck(*this),
-                           [safeThis](int result) {
-                             if (safeThis == nullptr)
-                               return;
-                             if (result == 1)
-                               safeThis->setChordSegmentation({}, TR("chord_track.detect_again"));
-                             if (safeThis != nullptr)
-                               AccessibilityUI::restoreAccessibilityFocusAfterPopup(
-                                   *safeThis, result == 0 ? TR("dialog.cancel") : juce::String{});
-                           });
-      }
+      showChordLaneMenu();
       return;
     }
     if (!e.mods.isLeftButtonDown() || polyphonicLayer->isAssignmentMode())
@@ -3944,6 +3930,15 @@ PianoRollComponent::createAccessibilityHandler()
   if (accessibilityController)
     return accessibilityController->createAccessibilityHandler();
   return juce::Component::createAccessibilityHandler();
+}
+
+void PianoRollComponent::setPolyphonicAssignmentMode(bool enabled)
+{
+  flushPendingAccessibilityCommit();
+  polyphonicLayer->setAssignmentMode(enabled);
+  if (accessibilityController)
+    accessibilityController->ensureChordNavigationValid();
+  repaint();
 }
 
 void PianoRollComponent::flushPendingAccessibilityCommit()
@@ -5448,6 +5443,35 @@ void PianoRollComponent::showPolyphonicMenu(float worldX, float worldY)
                      });
 }
 
+void PianoRollComponent::showChordLaneMenu(std::function<void()> onChanged)
+{
+  if (!chordLane->isSegmentedByUser())
+    return;
+
+  juce::PopupMenu menu;
+  menu.setLookAndFeel(&canvasPopupMenu::getLookAndFeel());
+  menu.addItem(1, TR("chord_track.detect_again"));
+  juce::Component::SafePointer<PianoRollComponent> safeThis(this);
+  const auto *originalProject = project;
+  menu.showMenuAsync(juce::PopupMenu::Options().withDeletionCheck(*this),
+                     [safeThis, originalProject, onChanged = std::move(onChanged)](int result) {
+                       if (safeThis == nullptr)
+                         return;
+                       if (result == 1 && safeThis->project == originalProject &&
+                           safeThis->isChordLaneVisible() && !safeThis->chordLane->showsHostChords() &&
+                           !safeThis->isPolyphonicAssignmentMode() &&
+                           safeThis->chordLane->isSegmentedByUser())
+                       {
+                         safeThis->setChordSegmentation({}, TR("chord_track.detect_again"));
+                         if (safeThis != nullptr && onChanged)
+                           onChanged();
+                       }
+                       if (safeThis != nullptr)
+                         AccessibilityUI::restoreAccessibilityFocusAfterPopup(
+                             *safeThis, result == 0 ? TR("dialog.cancel") : juce::String{});
+                     });
+}
+
 ChordLane::Hit PianoRollComponent::chordLaneHit(int screenX)
 {
   return chordLane->hitTest(screenX, getWidth(), APP_SCROLLBAR_THICKNESS, getChordGrid());
@@ -5512,7 +5536,11 @@ void PianoRollComponent::setChordSegmentation(std::vector<double> boundaries,
     undoManager->addAction(std::make_unique<ChordBoundariesAction>(
         *project, std::move(before), std::move(after), name, [safeThis]() {
           if (safeThis != nullptr)
+          {
+            if (safeThis->accessibilityController)
+              safeThis->accessibilityController->onChordSegmentationChanged();
             safeThis->repaint();
+          }
         }));
   }
   chordLane->setHover(std::nullopt, std::nullopt);
