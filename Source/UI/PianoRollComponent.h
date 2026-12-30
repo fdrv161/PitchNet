@@ -209,6 +209,9 @@ public:
   EditMode getEditMode() const { return editMode; }
 
   // Cancel any transient pitch edit before undo/redo changes project history.
+  PitchDrawingHandler* getPitchDrawingHandler() { return pitchDrawingHandler_.get(); }
+  const PitchDrawingHandler* getPitchDrawingHandler() const { return pitchDrawingHandler_.get(); }
+  bool applyPitchDrawingPreview();
   void cancelPitchDrawingPreview();
 
   // View settings

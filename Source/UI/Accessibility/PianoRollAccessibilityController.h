@@ -4,6 +4,7 @@
 #include "AraClipStep.h"
 #include "../../Models/Project.h"
 #include "../../Utils/TransformParams.h"
+#include "../PianoRoll/States/PitchDrawingHandler.h"
 
 #include <functional>
 #include <memory>
@@ -60,6 +61,7 @@ public:
 
     /** Flushes any in-progress coalesced nudge edit (call before undo/redo/project change). */
     void flushPendingCommit();
+    bool cancelPitchDrawingIfActive();
 
     /** Called when PianoRollComponent binds a new Project*. */
     void onProjectChanged();
@@ -90,11 +92,27 @@ private:
         None,
         VocalMidiNudge,
         VocalPitchTool,
+        PitchDrawingPreview,
         PolyPitchShift,
         PolyGain
     };
 
     void timerCallback() override;
+
+    using DrawingAnchors = std::vector<PitchDrawingHandler::AnchorInfo>;
+    bool isPitchDrawingModeActive() const;
+    int ensureFocusedDrawingAnchorId(const DrawingAnchors& anchors) const;
+    int focusedDrawingIndex(const DrawingAnchors& anchors) const;
+    juce::String formatDrawingAnchorAnnouncement(const DrawingAnchors& anchors, int anchorId) const;
+    juce::String formatDrawingAnchorPitch(float midi) const;
+    bool addDrawingAnchorForKeyboard(bool initialFromSelectedNote);
+    bool navigateDrawingAnchors(int direction, bool jumpToEdge = false);
+    bool adjustDrawingAnchorTime(int direction, bool fine);
+    bool adjustDrawingAnchorPitch(int direction, bool fine, bool octave);
+    void moveDrawingAnchor(int frame, float midi);
+    bool removeFocusedDrawingAnchor();
+    bool applyDrawingFromKeyboard();
+    bool cancelDrawingFromKeyboard();
 
     // Navigation & selection
     bool navigateNotes(int direction, bool extendSelection);
@@ -175,6 +193,7 @@ private:
     int polyFocusOrderIndex_ = -1;
     int focusedBreathKey_ = -1;
     int focusedChordIndex_ = -1;
+    mutable int focusedDrawingAnchorId_ = -1;
 
     bool breathNavigationMode_ = false;
     bool chordNavigationMode_ = false;

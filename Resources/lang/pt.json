@@ -1,4 +1,10 @@
 {
+  "a11y.limit": "(limite)",
+  "a11y.pitch_drawing_point": "Ponto {index} de {total}, {time}, {pitch}",
+  "a11y.pitch_drawing_applied": "Desenho de afinação aplicado",
+  "a11y.pitch_drawing_cancelled": "Desenho de afinação cancelado",
+  "a11y.pitch_drawing_no_space": "Não há quadros de notas vocais disponíveis para um novo ponto",
+  "a11y.pitch_drawing_blocked_edit": "Primeiro aplique ou cancele o desenho de afinação",
   "ai.allow": "Permitir que apps de IA editem",
   "ai.button_tooltip": "Acesso de IA",
   "ai.changed_many": "{n} notas alteradas",

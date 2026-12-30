@@ -1,4 +1,10 @@
 {
+  "a11y.limit": "（已达极限）",
+  "a11y.pitch_drawing_point": "第 {index} 个点，共 {total} 个，{time}，{pitch}",
+  "a11y.pitch_drawing_applied": "已应用绘制的音高曲线",
+  "a11y.pitch_drawing_cancelled": "已取消音高绘制",
+  "a11y.pitch_drawing_no_space": "人声音符中没有可添加新点的空闲帧",
+  "a11y.pitch_drawing_blocked_edit": "请先应用或取消音高绘制",
   "ai.allow": "允许 AI 应用编辑",
   "ai.button_tooltip": "AI 访问",
   "ai.changed_many": "已更改 {n} 个音符",

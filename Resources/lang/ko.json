@@ -1,4 +1,10 @@
 {
+  "a11y.limit": "(한계)",
+  "a11y.pitch_drawing_point": "전체 {total}개 중 {index}번째 점, {time}, {pitch}",
+  "a11y.pitch_drawing_applied": "피치 그리기를 적용했습니다",
+  "a11y.pitch_drawing_cancelled": "피치 그리기를 취소했습니다",
+  "a11y.pitch_drawing_no_space": "보컬 음표에 새 점을 추가할 빈 프레임이 없습니다",
+  "a11y.pitch_drawing_blocked_edit": "먼저 피치 그리기를 적용하거나 취소하세요",
   "ai.allow": "AI 앱의 편집 허용",
   "ai.button_tooltip": "AI 접근",
   "ai.changed_many": "노트 {n}개 변경",

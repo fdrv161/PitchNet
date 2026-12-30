@@ -1,4 +1,10 @@
 {
+  "a11y.limit": "（限界）",
+  "a11y.pitch_drawing_point": "全{total}点中{index}点目、{time}、{pitch}",
+  "a11y.pitch_drawing_applied": "描画したピッチを適用しました",
+  "a11y.pitch_drawing_cancelled": "ピッチ描画をキャンセルしました",
+  "a11y.pitch_drawing_no_space": "ボーカルノートに新しい点を追加できる空きフレームがありません",
+  "a11y.pitch_drawing_blocked_edit": "先にピッチ描画を適用またはキャンセルしてください",
   "ai.allow": "AI アプリによる編集を許可",
   "ai.button_tooltip": "AI アクセス",
   "ai.changed_many": "{n} 個のノートを変更",

@@ -4,6 +4,7 @@
 #include "../../../Utils/TransformParams.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,21 @@ public:
   bool isActive() const override;
   void cancel() override;
 
+  struct AnchorInfo
+  {
+    int id = 0;
+    int frame = 0;
+    float midi = 0.0f;
+  };
+
+  std::vector<AnchorInfo> getAnchors() const { return anchors; }
+  bool canPlaceAnchorAtFrame(int frame) const;
+  std::optional<float> getCurveMidiAtFrame(int frame) const;
+  int addOrUpdateAnchorAtFrame(int frame, float midi, bool applyPreviewNow = true);
+  bool moveAnchorById(int id, int newFrame, float newMidi, bool applyPreviewNow = true);
+  bool removeAnchorById(int id, bool applyPreviewNow = true);
+  void flushPreviewToProject();
+  bool isPreviewPending() const { return previewPending_; }
   bool hasAnchors() const { return !anchors.empty(); }
   bool isHoveringAnchor() const { return hoveredAnchorId >= 0; }
   bool isPointerOverPitchRegion() const { return pointerOverPitchRegion; }
@@ -48,12 +64,9 @@ public:
   bool apply();
 
 private:
-  struct Anchor
-  {
-    int id = 0;
-    int frame = 0;
-    float midi = 60.0f;
-  };
+  using Anchor = AnchorInfo;
+  void updatePreview(bool applyPreviewNow);
+  bool previewPending_ = false;
 
   struct OriginalNoteState
   {
