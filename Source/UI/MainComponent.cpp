@@ -6207,17 +6207,17 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11yNextReferenceMismatch:
         result.setInfo(TR("a11y.cmd.next_ref_mismatch"), TR("a11y.cmd.next_ref_mismatch"), a11yCat, 0);
         result.addDefaultKeypress('m', juce::ModifierKeys::noModifiers);
-        result.setActive(a11yActive && project != nullptr);
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11yPrevReferenceMismatch:
         result.setInfo(TR("a11y.cmd.prev_ref_mismatch"), TR("a11y.cmd.prev_ref_mismatch"), a11yCat, 0);
         result.addDefaultKeypress('m', juce::ModifierKeys::shiftModifier);
-        result.setActive(a11yActive && project != nullptr);
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11ySplitAtReference:
         result.setInfo(TR("a11y.cmd.split_at_reference"), TR("a11y.cmd.split_at_reference"), a11yCat, 0);
         result.addDefaultKeypress('k', juce::ModifierKeys::altModifier);
-        result.setActive(a11yActive && project != nullptr && !pianoRoll.isPolyphonicActive());
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11yCompareReference:
         result.setInfo(TR("a11y.cmd.compare_reference"), TR("a11y.cmd.compare_reference"), a11yCat, 0);

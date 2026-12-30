@@ -54,6 +54,8 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
   CHECK(TR("a11y.note_of") != "a11y.note_of");
   CHECK(TR("a11y.toolbar") == "Toolbar");
+  CHECK(TR("a11y.ref.split_vocal_only") ==
+        "Splitting at reference boundary is only available in vocal mode");
 
   Localization::getInstance().setLanguage("es");
   CHECK(TR("a11y.toolbar") == "Barra de herramientas");
@@ -264,6 +266,7 @@ static void testMouseDownFlushAndPolySelectionGuard()
 
     auto* controller = roll.getAccessibilityController();
     CHECK(controller != nullptr);
+    CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
     auto& layer = roll.getPolyphonicLayer();
 
     // A vocal-only property must not survive switching to a polyphonic project.
@@ -411,10 +414,15 @@ static void testReferenceMismatchNavigationAndSplit()
   PitchUndoManager history;
   PianoRollComponent roll;
   roll.setSize(800, 400);
-  roll.setProject(&project);
-  roll.setUndoManager(&history);
   auto* controller = roll.getAccessibilityController();
   CHECK(controller != nullptr);
+  CHECK(roll.getProject() == nullptr);
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(controller->executeCommand(CommandIDs::a11yPrevReferenceMismatch));
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
+
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
   roll.setTrackViewMode(false);
   CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
 
@@ -431,7 +439,8 @@ static void testReferenceMismatchNavigationAndSplit()
   previews->push_back(pinned);
   roll.setTrackViewMode(true);
   roll.setRegionPreviews(previews);
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
   for (int index : {1, 2, 3, 1})
   {
@@ -456,7 +465,8 @@ static void testReferenceMismatchNavigationAndSplit()
   CHECK(project.getSelectedNotes().size() == 1);
   CHECK(project.getSelectedNotes().front()->getStartFrame() == splitFrame);
 
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
   CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
   CHECK(project.getNotes().size() == 5);
@@ -487,7 +497,8 @@ static void testReferenceMismatchNavigationAndSplit()
   auto matching = std::make_shared<std::vector<MainViewRegionPreview>>();
   matching->push_back(std::move(pinned));
   roll.setRegionPreviews(matching);
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
   CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
   CHECK(project.getSelectedNotes().size() == 1);

@@ -1005,6 +1005,7 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection). In polyphonic takes, steps through each note inside a chord before moving to the next chord</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Home</kbd> / <kbd>Cmd</kbd>+<kbd>End</kbd></td><td>Jump to first / last note</td></tr>
 <tr><td><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Jump to next / previous out-of-tune note</td></tr>
+<tr><td><kbd>M</kbd> / <kbd>Shift</kbd>+<kbd>M</kbd></td><td>Jump to next / previous mismatch with pinned reference track</td></tr>
 <tr><td><kbd>Option</kbd>+<kbd>[</kbd> / <kbd>Option</kbd>+<kbd>]</kbd></td><td>Jump to previous / next chord group (polyphonic takes)</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Up</kbd> / <kbd>Down</kbd></td><td>Adjust the active property (<kbd>Shift</kbd>+<kbd>Cmd</kbd> for fine step, <kbd>Option</kbd>+<kbd>Cmd</kbd> for chromatic step bypassing scale snap, <kbd>Option</kbd>+<kbd>Shift</kbd> for coarse step)</td></tr>
 <tr><td><kbd>,</kbd> / <kbd>.</kbd></td><td>Cycle active editing property (Pitch, Fine Pitch, Note Start/End/Duration, Pitch Drift, Vibrato, Formant, Amplitude, Sibilant Balance, Tilt, Smooth)</td></tr>
@@ -1013,6 +1014,7 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>Cmd</kbd>+<kbd>Left</kbd> / <kbd>Right</kbd></td><td>Nudge Note End (<kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>Left</kbd>/<kbd>Right</kbd> for Note Start)</td></tr>
 <tr><td><kbd>Q</kbd> / <kbd>Shift</kbd>+<kbd>Q</kbd></td><td>Snap selected notes to pitch centre / open Correct Pitch Macro</td></tr>
 <tr><td><kbd>K</kbd> / <kbd>Shift</kbd>+<kbd>K</kbd></td><td>Split selected note at playhead / merge selected notes</td></tr>
+<tr><td><kbd>Option</kbd>+<kbd>K</kbd></td><td>Split selected note at pinned reference syllable boundary</td></tr>
 <tr><td><kbd>R</kbd> / <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Restore pitch edits / restore all edits on selected notes</td></tr>
 <tr><td><kbd>Shift</kbd>+<kbd>F10</kbd></td><td>Open Restore / context menu for selected notes</td></tr>
 <tr><td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td><td>Mute / unmute selected notes or delete pasted copy (polyphonic takes)</td></tr>

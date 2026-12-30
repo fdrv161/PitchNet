@@ -3565,8 +3565,16 @@ bool PianoRollAccessibilityController::splitSelectedNoteAtReferenceBoundary()
         announce(TR("a11y.no_audio"));
         return true;
     }
-    if (owner_.isPolyphonicActive() || owner_.noteSplitter == nullptr)
-        return false;
+    if (owner_.isPolyphonicActive())
+    {
+        announce(TR("a11y.ref.split_vocal_only"));
+        return true;
+    }
+    if (owner_.noteSplitter == nullptr)
+    {
+        announce(TR("a11y.could_not_split"));
+        return true;
+    }
     const auto selected = proj->getSelectedNotes();
     if (selected.empty())
     {
