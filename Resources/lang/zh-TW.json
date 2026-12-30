@@ -432,8 +432,6 @@
   "a11y.ref.start_earlier": "起點早 {ms} 毫秒",
   "a11y.ref.end_later": "終點晚 {ms} 毫秒",
   "a11y.ref.end_earlier": "終點早 {ms} 毫秒",
-  "a11y.ref.extends_further": "參考音符繼續延伸 {ms} 毫秒",
-  "a11y.ref.started_earlier": "參考音符提前 {ms} 毫秒開始",
   "a11y.ref.multi_notes": "{count} 個音符（{notes}），可在 {ms} 毫秒處切分",
   "a11y.ref.multi_notes_brief": "{count} 個音符（{notes}）",
   "a11y.ref.chord_match": "和弦 {notes}，符合 {note}",
