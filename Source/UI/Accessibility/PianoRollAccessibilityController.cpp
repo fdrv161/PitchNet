@@ -139,6 +139,9 @@ juce::String PianoRollAccessibilityController::announceAraClipSwitched(
             {
                 project->deselectAllNotes();
                 owner_.getPolyphonicLayer().clearSelection();
+                if (owner_.onNoteSelected)
+                    owner_.onNoteSelected(nullptr);
+                owner_.updatePreviewButtonBounds();
                 owner_.updatePitchToolHandlesFromSelection();
                 owner_.repaint();
 
@@ -814,23 +817,20 @@ juce::String PianoRollAccessibilityController::editLoop(juce::CommandID commandI
             rangeMin = std::min(rangeMin, span.first);
             rangeMax = std::max(rangeMax, span.second);
         }
-        rangeMin = std::clamp(rangeMin, 0.0, duration);
-        rangeMax = std::clamp(rangeMax, 0.0, duration);
-        if (rangeMax > rangeMin + kMinLoopSpanSeconds)
-        {
-            minBound = rangeMin;
-            maxBound = rangeMax;
-        }
+        minBound = std::clamp(rangeMin, 0.0, duration);
+        maxBound = std::clamp(rangeMax, 0.0, duration);
     }
     const double hostZeroProject = owner_.timelineToProject(0.0);
-    if (hostZeroProject > minBound && hostZeroProject < maxBound - kMinLoopSpanSeconds)
+    if (hostZeroProject > minBound)
         minBound = hostZeroProject;
+    if (commandID != CommandIDs::a11yClearLoop && maxBound <= minBound + kMinLoopSpanSeconds)
+        return TR("a11y.loop_unavailable");
 
     const auto current = project->getLoopRange();
-    const double pos = std::clamp(getEffectiveCursorProjectSeconds(), minBound, maxBound);
     juce::String message;
     if (commandID == CommandIDs::a11ySetLoopStart)
     {
+        const double pos = std::clamp(getEffectiveCursorProjectSeconds(), minBound, maxBound);
         if (pos >= maxBound - kMinLoopSpanSeconds)
             return TR("a11y.loop_start_at_end");
         const double end = current.endSeconds > pos + kMinLoopSpanSeconds && current.endSeconds <= maxBound
@@ -840,6 +840,7 @@ juce::String PianoRollAccessibilityController::editLoop(juce::CommandID commandI
     }
     else if (commandID == CommandIDs::a11ySetLoopEnd)
     {
+        const double pos = std::clamp(getEffectiveCursorProjectSeconds(), minBound, maxBound);
         if (pos <= minBound + kMinLoopSpanSeconds)
             return TR("a11y.loop_end_at_start");
         const double start = current.endSeconds > current.startSeconds &&

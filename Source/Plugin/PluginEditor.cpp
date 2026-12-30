@@ -4,6 +4,7 @@
 #include "../Models/Project.h"
 #include "../Utils/AppLogger.h"
 #include "../Utils/Constants.h"
+#include "../Utils/Localization.h"
 #include "../Undo/ContextUndoAction.h"
 #include "../Undo/PitchUndoManager.h"
 
@@ -1034,7 +1035,7 @@ void PitchNetAudioProcessorEditor::stepActiveTrackAraClip(int direction) {
     return pitchnetRegionSelector(*a) < pitchnetRegionSelector(*b);
   });
 
-  const auto entries = makeAraRegionEntries(regions, "Clip ");
+  const auto entries = makeAraRegionEntries(regions, TR("a11y.ara_clip_prefix") + " ");
   const int total = static_cast<int>(regions.size());
   const auto it = std::find(regions.begin(), regions.end(), current);
   const int index = it == regions.end() ? -1 : static_cast<int>(it - regions.begin());

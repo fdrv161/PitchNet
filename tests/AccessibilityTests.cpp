@@ -55,17 +55,21 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
   CHECK(TR("a11y.note_of") != "a11y.note_of");
   CHECK(TR("a11y.toolbar") == "Toolbar");
+  CHECK(TR("a11y.ara_clip_prefix") == "Clip");
   CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
   CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
 
   Localization::getInstance().setLanguage("es");
   CHECK(TR("a11y.toolbar") == "Barra de herramientas");
+  CHECK(TR("a11y.ara_clip_prefix") == "Clip");
   CHECK(TR("a11y.horizontal_zoom") == "Zoom horizontal");
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
   CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
   CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
 
   Localization::getInstance().setLanguage("ru");
+  CHECK(TR("a11y.ara_clip_prefix") != "a11y.ara_clip_prefix");
+  CHECK(TR("a11y.ara_clip_prefix") != "Clip");
   CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
   CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
   CHECK(TR("a11y.cmd.next_ara_clip") != "a11y.cmd.next_ara_clip");
@@ -295,9 +299,18 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(project.getLoopRange().enabled);
     CHECK(std::abs(project.getLoopRange().startSeconds - info0AfterMouse->startSeconds) < 1.0e-6);
     CHECK(std::abs(project.getLoopRange().endSeconds - info1AfterMouse->endSeconds) < 1.0e-6);
-    CHECK(controller->executeCommand(CommandIDs::a11yPropVibrato) || true);
-    CHECK(controller->announceAraClipSwitched("Keys", 1, 3, 0.0).contains("notes: 2"));
+    Project vocalProject;
+    roll.setProject(&vocalProject);
+    // Keep an independent controller so binding the polyphonic project cannot reset its property.
+    PianoRollAccessibilityController clipController(roll);
+    CHECK(clipController.executeCommand(CommandIDs::a11yPropVibrato));
+    roll.setProject(&project);
+    layer.select(0, false);
+    CHECK(clipController.getFocusSummaryString().contains(TR("handle.vibrato")));
+    CHECK(clipController.announceAraClipSwitched("Keys", 1, 3, 0.0).contains("notes: 2"));
     CHECK(layer.getSelection().empty());
+    layer.select(0, false);
+    CHECK(clipController.getFocusSummaryString().contains(TR("param.pitch")));
   }
 }
 
@@ -403,6 +416,12 @@ static void testAraClipStepping()
   roll.setTimelineTempoBpm(120.0);
   roll.setTimelineBeatOrigin(0.5);
   PianoRollAccessibilityController controller(roll);
+  int selectionClears = 0;
+  roll.onNoteSelected = [&](Note* note) {
+    CHECK(note == nullptr);
+    CHECK(!project.getNotes()[0].isSelected());
+    ++selectionClears;
+  };
   for (bool trackView : {false, true})
   {
     project.getNotes()[0].setSelected(true);
@@ -411,6 +430,7 @@ static void testAraClipStepping()
           "Lead, clip 2 of 4, starts at Bar 2 Beat 1, notes: 1");
     CHECK(!project.getNotes()[0].isSelected());
   }
+  CHECK(selectionClears == 2);
   CHECK(controller.announceAraClipSwitched("Lead", 1, 1, 2.0, Outcome::Single)
             .contains("Lead, 1 of 1, starts at Bar 2 Beat 1"));
   CHECK(controller.announceAraClipSwitched("Lead", 1, 4, 2.0, Outcome::AtFirst) ==
@@ -493,6 +513,35 @@ static void testLoopBoundaryCommands()
   CHECK(std::abs(project.getLoopRange().startSeconds - 2.5) < 1.0e-6);
   CHECK(std::abs(project.getLoopRange().endSeconds - 3.0) < 1.0e-6);
   CHECK(roll.projectToTimeline(project.getLoopRange().startSeconds) >= -1.0e-6);
+
+  const auto checkUnavailable = [&] {
+    const auto previous = project.getLoopRange();
+    const int previousChanges = changes;
+    for (const auto command : {CommandIDs::a11ySetLoopStart, CommandIDs::a11ySetLoopEnd,
+                               CommandIDs::a11yToggleLoop})
+    {
+      CHECK(controller.editLoop(command) == TR("a11y.loop_unavailable"));
+      CHECK(project.getLoopRange().startSeconds == previous.startSeconds);
+      CHECK(project.getLoopRange().endSeconds == previous.endSeconds);
+      CHECK(project.getLoopRange().enabled == previous.enabled);
+      CHECK(changes == previousChanges);
+    }
+  };
+  project.getAudioData().playbackRegionRanges = {{1.0, 1.005}};
+  roll.setTimelineDisplayOffset(0.0);
+  roll.setCursorTime(1.002);
+  checkUnavailable();
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop, true) == TR("a11y.loop_cleared_host"));
+  CHECK(!project.getLoopRange().enabled);
+
+  project.getAudioData().playbackRegionRanges = {{0.5, 1.5}};
+  roll.setTimelineDisplayOffset(-2.0);
+  roll.setCursorTime(1.0);
+  checkUnavailable();
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop) == TR("a11y.loop_cleared"));
+  CHECK(project.getLoopRange().startSeconds == 0.0);
+  CHECK(project.getLoopRange().endSeconds == 0.0);
+  CHECK(!project.getLoopRange().enabled);
 
   roll.setCycleEditEnabled(false);
   CHECK(controller.editLoop(CommandIDs::a11ySetLoopStart) == TR("a11y.loop_unavailable"));

@@ -1005,6 +1005,7 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Select previous / next note (hold <kbd>Shift</kbd> to extend selection). In polyphonic takes, steps through each note inside a chord before moving to the next chord</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Home</kbd> / <kbd>Cmd</kbd>+<kbd>End</kbd></td><td>Jump to first / last note</td></tr>
 <tr><td><kbd>N</kbd> / <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Jump to next / previous out-of-tune note</td></tr>
+<tr><td><kbd>PageUp</kbd> / <kbd>PageDown</kbd></td><td>Switch to previous / next ARA clip on the active track</td></tr>
 <tr><td><kbd>Option</kbd>+<kbd>[</kbd> / <kbd>Option</kbd>+<kbd>]</kbd></td><td>Jump to previous / next chord group (polyphonic takes)</td></tr>
 <tr><td><kbd>Cmd</kbd>+<kbd>Up</kbd> / <kbd>Down</kbd></td><td>Adjust the active property (<kbd>Shift</kbd>+<kbd>Cmd</kbd> for fine step, <kbd>Option</kbd>+<kbd>Cmd</kbd> for chromatic step bypassing scale snap, <kbd>Option</kbd>+<kbd>Shift</kbd> for coarse step)</td></tr>
 <tr><td><kbd>,</kbd> / <kbd>.</kbd></td><td>Cycle active editing property (Pitch, Fine Pitch, Note Start/End/Duration, Pitch Drift, Vibrato, Formant, Amplitude, Sibilant Balance, Tilt, Smooth)</td></tr>
@@ -1020,6 +1021,8 @@ While active, <kbd>,</kbd> and <kbd>.</kbd> (or <kbd>Option</kbd>+<kbd>1</kbd>&n
 <tr><td><kbd>Enter</kbd></td><td>Edit focused chord (in Chord Track navigation mode)</td></tr>
 <tr><td><kbd>G</kbd> / <kbd>Shift</kbd>+<kbd>G</kbd></td><td>Move playhead to selected note / select note at playhead</td></tr>
 <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>Step playhead backward / forward (hold <kbd>Shift</kbd> for full bar)</td></tr>
+<tr><td><kbd>Cmd</kbd>+<kbd>[</kbd> / <kbd>Cmd</kbd>+<kbd>]</kbd></td><td>Set loop start / end at playhead</td></tr>
+<tr><td><kbd>L</kbd> / <kbd>Shift</kbd>+<kbd>L</kbd></td><td>Toggle loop (or loop selected notes) / clear loop</td></tr>
 <tr><td><kbd>B</kbd> / <kbd>C</kbd></td><td>Toggle Breath note navigation / Chord Track navigation</td></tr>
 <tr><td><kbd>S</kbd> / <kbd>I</kbd> / <kbd>Shift</kbd>+<kbd>I</kbd> / <kbd>T</kbd></td><td>Speak pitch and cents / full note inspector / reference track comparison (in Track view) / timeline and transport status</td></tr>
 <tr><td><kbd>H</kbd></td><td>Speak keyboard shortcut help</td></tr>
