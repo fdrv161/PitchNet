@@ -62,6 +62,11 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.horizontal_zoom") == "Zoom horizontal");
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
 
+  Localization::getInstance().setLanguage("ru");
+  const auto countLabel = juce::String::fromUTF8("\xd0\xbd\xd0\xbe\xd1\x82: {count} ({notes})");
+  CHECK(TR("a11y.ref.multi_notes_brief") == countLabel);
+  CHECK(TR("a11y.ref.multi_notes").startsWith(countLabel));
+
   Localization::getInstance().setLanguage("en");
 }
 
@@ -426,7 +431,9 @@ static void testReferenceMismatchNavigationAndSplit()
   roll.setTrackViewMode(false);
   CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
 
-  const double secondSyllableStartSec = framesToSeconds(70.25f);
+  juce::String speech;
+  controller->onAnnouncement = [&](const juce::String& text) { speech = text; };
+  const double secondSyllableStartSec = framesToSeconds(70.75f);
   auto previews = std::make_shared<std::vector<MainViewRegionPreview>>();
   MainViewRegionPreview pinned;
   pinned.key = "lead";
@@ -458,10 +465,13 @@ static void testReferenceMismatchNavigationAndSplit()
   CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
   CHECK(project.getNotes()[2].isSelected());
   CHECK(project.getNotes().size() == 4);
+  CHECK(speech.contains("split at 186 ms"));
+  CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
+  CHECK(speech.contains("split at 186 ms"));
   CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
+  CHECK(speech.contains("(186 ms)"));
   CHECK(project.getNotes().size() == 5);
-  const int splitFrame = secondsToFrames(static_cast<float>(secondSyllableStartSec));
-  CHECK(splitFrame == 70);
+  const int splitFrame = 71;
   CHECK(project.getSelectedNotes().size() == 1);
   CHECK(project.getSelectedNotes().front()->getStartFrame() == splitFrame);
 
@@ -503,6 +513,173 @@ static void testReferenceMismatchNavigationAndSplit()
   CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
   CHECK(project.getSelectedNotes().size() == 1);
   CHECK(project.getNotes()[0].isSelected());
+}
+
+static void testReferenceTimingAndSpeech()
+{
+  Project project;
+  auto& audio = project.getAudioData();
+  audio.sampleRate = SAMPLE_RATE;
+  audio.f0.assign(180, 440.0f);
+  audio.basePitch.assign(180, 69.0f);
+  audio.deltaPitch.assign(180, 0.0f);
+  project.addNote(Note(43, 86, 69.0f));
+  const double s = framesToSeconds(43);
+  const double e = framesToSeconds(86);
+  juce::String speech;
+  PitchUndoManager history;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+  roll.setTrackViewMode(true);
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+  controller->onAnnouncement = [&](const juce::String& text) { speech = text; };
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
+  MainViewRegionPreview pinned;
+  pinned.key = "lead";
+  pinned.name = "Lead";
+  pinned.pinned = true;
+  auto pin = [&](decltype(pinned.notes) notes)
+  {
+    pinned.notes = std::move(notes);
+    roll.setRegionPreviews(std::make_shared<std::vector<MainViewRegionPreview>>(1, pinned));
+  };
+  auto run = [&](juce::CommandID command)
+  {
+    speech.clear();
+    CHECK(controller->executeCommand(command));
+    return speech;
+  };
+  pin({});
+  CHECK(run(CommandIDs::a11yNextReferenceMismatch) == TR("a11y.ref.none"));
+  pin({{s, s, 69.0f}, {e, s, 69.0f}});
+  CHECK(run(CommandIDs::a11yPrevReferenceMismatch) == TR("a11y.ref.none"));
+
+  pin({{0.0, 4.0, 40.0f}, {0.5, 1.0, 69.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("chord"));
+  CHECK(!speech.contains("split"));
+  CHECK(run(CommandIDs::a11yNextReferenceMismatch) == TR("a11y.ref.no_mismatches"));
+  pin({{s - 0.2, e, 69.0f}, {s, e, 72.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("matches"));
+  CHECK(speech.contains("start 200 ms later, end in sync"));
+  CHECK(run(CommandIDs::a11yNextReferenceMismatch).contains("start 200 ms later"));
+  pin({{s, e, 68.65f}, {s, e, 72.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("matches"));
+  CHECK(run(CommandIDs::a11yPrevReferenceMismatch) == TR("a11y.ref.no_mismatches"));
+
+  pin({{s, s + 1.0, 65.0f}, {s + 0.04, s + 1.0, 69.0f}, {s + 0.08, s + 1.0, 72.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("chord"));
+  CHECK(run(CommandIDs::a11ySplitAtReference) == TR("a11y.ref.no_split_boundary"));
+  CHECK(project.getNotes().size() == 1);
+  pin({{s, e, 69.0f}, {s + 0.20, e + 1.0, 72.0f}});
+  CHECK(run(CommandIDs::a11yNextReferenceMismatch) == TR("a11y.ref.no_mismatches"));
+  pin({{s, e - 0.08, 69.0f}, {e - 0.08, e + 0.4, 72.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("end 80 ms later"));
+  CHECK(run(CommandIDs::a11ySplitAtReference) == TR("a11y.ref.no_split_boundary"));
+
+  pin({{s, framesToSeconds(65), 69.0f}, {framesToSeconds(84), e, 72.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("2 notes"));
+  CHECK(!speech.contains("split at"));
+  CHECK(run(CommandIDs::a11ySplitAtReference) == TR("a11y.ref.no_split_boundary"));
+  pin({{s, framesToSeconds(65), 69.0f}, {framesToSeconds(83), e, 72.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("split at 464 ms"));
+
+  pin({{s - 0.18, e + 0.22, 56.65f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("+octave +35 cents"));
+  CHECK(speech.contains("start 180 ms later, end 220 ms earlier"));
+  CHECK(run(CommandIDs::a11yNextReferenceMismatch).contains("reference A3, +octave +35 cents"));
+  CHECK(run(CommandIDs::a11ySpeakInspector).contains("+octave"));
+  CHECK(!speech.contains("+35 cents"));
+  pin({{framesToSeconds(44), framesToSeconds(87), 69.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("start in sync, end in sync"));
+  CHECK(run(CommandIDs::a11ySpeakInspector).contains("in sync"));
+
+  pin({{s, e - 0.025, 69.0f}, {e - 0.025, e + 0.5, 72.0f}});
+  CHECK(run(CommandIDs::a11yNextReferenceMismatch) == TR("a11y.ref.no_mismatches"));
+  CHECK(run(CommandIDs::a11yCompareReference).contains("end 25 ms later"));
+  project.getNotes().front().setMidiNote(64.0f);
+  pin({{s, e, 60.0f}, {s, e, 64.0f}, {e - 0.06, e + 0.5, 67.0f}});
+  const auto pitchName = [&](float midi)
+  {
+    return MusicalSpeechFormatter::splitMidiToNoteAndCents(midi, project.getPitchReferenceHz()).noteName;
+  };
+  CHECK(run(CommandIDs::a11yCompareReference).contains(
+      TR("a11y.ref.chord_match").replace("{notes}", pitchName(60.0f) + ", " + pitchName(64.0f))
+                               .replace("{note}", pitchName(64.0f))));
+  CHECK(run(CommandIDs::a11yNextReferenceMismatch) == TR("a11y.ref.no_mismatches"));
+  project.getNotes().front().setMidiNote(69.0f);
+
+  pin({{s, e, 65.0f}, {s + 0.04, e, 69.0f}, {s + 0.08, e, 72.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("matches"));
+  CHECK(run(CommandIDs::a11yNextReferenceMismatch).contains("start 40 ms earlier"));
+  CHECK(!speech.contains("reference "));
+  CHECK(run(CommandIDs::a11ySplitAtReference) == TR("a11y.ref.no_split_boundary"));
+
+  pin({{s - 0.04, e, 69.0f}, {s + 0.20, e + 1.0, 72.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains("chord"));
+  CHECK(!speech.contains("split"));
+  CHECK(run(CommandIDs::a11ySplitAtReference) == TR("a11y.ref.no_split_boundary"));
+
+  pin({{s, e, 60.0f}, {s + 0.04, s + 0.15, 64.0f}, {s + 0.20, e, 67.0f}});
+  CHECK(run(CommandIDs::a11yCompareReference).contains(
+      pitchName(60.0f) + ", " + pitchName(64.0f) + ", " + pitchName(67.0f)));
+  CHECK(run(CommandIDs::a11ySplitAtReference) == TR("a11y.ref.no_split_boundary"));
+  CHECK(project.getNotes().size() == 1);
+
+  const double boundary = framesToSeconds(85) - 0.025;
+  pin({{s, boundary, 69.0f}, {boundary, e + 0.5, 72.0f}});
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::ctrlModifier, 0)));
+  CHECK(speech.endsWith("+25 ms"));
+  pin({{s, e - 0.06, 69.0f}, {e - 0.06, e + 0.5, 72.0f}});
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::ctrlModifier, 0)));
+  CHECK(speech.endsWith("+60 ms"));
+
+  // Vocal timing is frame-quantized; offset the melody onset from the adjusted frame.
+  project.getNotes().front().setStartFrame(40);
+  const double melodyStart = framesToSeconds(39) + 0.05;
+  pin({{0.0, 4.0, 48.0f}, {melodyStart, e, 69.0f}});
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::leftKey,
+      juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier, 0)));
+  CHECK(project.getNotes().front().getStartFrame() == 39);
+  CHECK(speech.endsWith("-50 ms"));
+}
+
+static void testReferenceVocalFragments()
+{
+  Project project;
+  auto& audio = project.getAudioData();
+  audio.sampleRate = SAMPLE_RATE;
+  audio.f0.assign(100, 440.0f);
+  audio.voicedMask.assign(100, true);
+  audio.breathSibilance.assign(100, 0);
+  for (int i = 15; i < 30; ++i)
+    audio.voicedMask[i] = false;
+  for (int i = 35; i < 50; ++i)
+    audio.breathSibilance[i] = 1;
+  project.addNote(Note(5, 10, 69.0f));
+  project.addNote(Note(15, 30, 69.0f));
+  project.addNote(Note(35, 50, 69.0f));
+  project.addNote(Note(55, 75, 69.0f));
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setTrackViewMode(true);
+  auto previews = std::make_shared<std::vector<MainViewRegionPreview>>(1);
+  previews->front().pinned = true;
+  previews->front().name = "Lead";
+  previews->front().notes.push_back({0.0, 1.0, 60.0f});
+  roll.setRegionPreviews(previews);
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getNotes()[3].isSelected());
+  CHECK(controller->executeCommand(CommandIDs::a11yPrevReferenceMismatch));
+  CHECK(project.getNotes()[3].isSelected());
 }
 
 static void testSplitSelectionTarget()
@@ -573,6 +750,8 @@ int main()
   testMouseDownFlushAndPolySelectionGuard();
   testEdgesChromaticOutOfTuneAndCursorSplit();
   testReferenceMismatchNavigationAndSplit();
+  testReferenceTimingAndSpeech();
+  testReferenceVocalFragments();
   testSplitSelectionTarget();
   testRightBracketStepsPlayhead();
   std::cout << "AccessibilityTests: ALL PASSED\n";

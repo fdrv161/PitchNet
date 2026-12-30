@@ -409,8 +409,6 @@
   "a11y.ref.start_earlier": "início {ms} ms antes",
   "a11y.ref.end_later": "fim {ms} ms depois",
   "a11y.ref.end_earlier": "fim {ms} ms antes",
-  "a11y.ref.extends_further": "referência continua {ms} ms além",
-  "a11y.ref.started_earlier": "referência começou {ms} ms antes",
   "a11y.ref.multi_notes": "{count} notas ({notes}), dividir em {ms} ms",
   "a11y.ref.multi_notes_brief": "{count} notas ({notes})",
   "a11y.ref.chord_match": "acorde {notes}, coincide com {note}",

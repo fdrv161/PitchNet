@@ -407,8 +407,6 @@
   "a11y.ref.start_earlier": "開始 {ms} ms 早い",
   "a11y.ref.end_later": "終了 {ms} ms 遅れ",
   "a11y.ref.end_earlier": "終了 {ms} ms 早い",
-  "a11y.ref.extends_further": "リファレンスがさらに {ms} ms 継続",
-  "a11y.ref.started_earlier": "リファレンスが {ms} ms 早く開始",
   "a11y.ref.multi_notes": "{count} ノート（{notes}）、{ms} ms で分割可能",
   "a11y.ref.multi_notes_brief": "{count} ノート（{notes}）",
   "a11y.ref.chord_match": "コード {notes}、{note} に一致",

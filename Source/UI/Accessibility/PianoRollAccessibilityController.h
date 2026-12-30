@@ -69,6 +69,7 @@ public:
     juce::String getFocusSummaryString() const;
 
     // Host / MainComponent integration callbacks
+    std::function<void(const juce::String&)> onAnnouncement;
     std::function<void(double projectSeconds)> onRequestSeek;
     std::function<void()> onRequestPitchMacroPopup;
     std::function<void(bool reverse)> onCycleLandmarkFocus;
@@ -140,7 +141,7 @@ private:
     juce::String buildReferenceSummary(double noteStartSec, double noteEndSec,
                                        float noteMidi, int refHz, bool brief) const;
     juce::String buildReferenceEdgeHint(double noteStartSec, double noteEndSec,
-                                        bool isStartEdge) const;
+                                        float noteMidi, bool isStartEdge) const;
 
     void beginVocalMidiCoalesce(const std::vector<Note*>& notes);
     void beginVocalToolCoalesce(const std::vector<Note*>& notes);

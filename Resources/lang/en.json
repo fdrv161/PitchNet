@@ -543,8 +543,6 @@
   "a11y.ref.start_earlier": "start {ms} ms earlier",
   "a11y.ref.end_later": "end {ms} ms later",
   "a11y.ref.end_earlier": "end {ms} ms earlier",
-  "a11y.ref.extends_further": "reference continues {ms} ms further",
-  "a11y.ref.started_earlier": "reference started {ms} ms earlier",
   "a11y.ref.multi_notes": "{count} notes ({notes}), split at {ms} ms",
   "a11y.ref.multi_notes_brief": "{count} notes ({notes})",
   "a11y.ref.chord_match": "chord {notes}, matches {note}",
