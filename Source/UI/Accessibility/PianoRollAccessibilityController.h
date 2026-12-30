@@ -80,7 +80,6 @@ public:
     std::function<void(const juce::String&)> onAnnouncement;
     std::function<void(double projectSeconds)> onRequestSeek;
     std::function<std::optional<double>()> onQueryHostCursorSeconds;
-    std::function<void(const juce::String&)> onAnnouncement;
     std::function<void()> onRequestPitchMacroPopup;
     std::function<void(bool reverse)> onCycleLandmarkFocus;
 
