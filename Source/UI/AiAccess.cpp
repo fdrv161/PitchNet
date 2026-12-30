@@ -1,5 +1,6 @@
 #include "AiAccess.h"
 
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "Accessibility/ScreenReaderAnnouncer.h"
 #include "../Mcp/McpBridge.h"
 #include "Components/AppFont.h"
@@ -164,6 +165,10 @@ public:
         g.fillEllipse(getToggleState() ? track.getRight() - knob - 2.0f : 2.0f, 2.0f, knob, knob);
         drawFocus(g, *this, track.getHeight() * 0.5f);
     }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::toggleButton);
+    }
 };
 
 class AiAccessPanel::AppButton : public juce::Button
@@ -186,6 +191,10 @@ public:
         g.setFont(AppFont::getFont(kSmallTextSize));
         g.drawFittedText(getButtonText(), getLocalBounds().reduced(4, 0), juce::Justification::centred, 1);
         drawFocus(g, *this, 5.0f);
+    }
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override
+    {
+        return AccessibilityUI::createCleanToggleHandler(*this, juce::AccessibilityRole::radioButton);
     }
 };
 
