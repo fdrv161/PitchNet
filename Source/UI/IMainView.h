@@ -2,6 +2,7 @@
 
 #include "../JuceHeader.h"
 #include "RegionPreview.h"
+#include "Accessibility/AraClipStep.h"
 #include "../Audio/Polyphonic/PolyChords.h"
 #include <functional>
 #include <memory>
@@ -154,6 +155,12 @@ public:
    * project, as in standalone mode.
    */
   virtual void updateRegionPreviews(MainViewRegionPreviewList previews) = 0;
+  virtual void setOnStepAraClipRequested(std::function<void(int)>) {}
+  virtual void announceAraClipSwitch(
+      const juce::String &name, int index, int total, double hostStartSeconds,
+      AccessibilityUI::AraClipStepResult::Outcome outcome = AccessibilityUI::AraClipStepResult::Outcome::Switched) {
+    juce::ignoreUnused(name, index, total, hostStartSeconds, outcome);
+  }
   /**
    * Called with a region key when the user clicks inside an inactive region on
    * the canvas (empty space or one of its notes). Unlike a host selection
@@ -227,4 +234,10 @@ public:
    * formant shift are changed via host automation.
    */
   virtual void triggerResynthesis() = 0;
+
+  /**
+   * Places initial focus on the primary workspace control (piano roll) when a
+   * screen reader is active. Returns true if focus was moved.
+   */
+  virtual bool focusInitialAccessibilityTarget() { return false; }
 };

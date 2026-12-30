@@ -1,6 +1,7 @@
 #include "ExportHelper.h"
 #include "../../Utils/AudioResampler.h"
 #include "../../Utils/Localization.h"
+#include "../Accessibility/ScreenReaderAnnouncer.h"
 #include "../StyledComponents.h"
 #include <cmath>
 
@@ -139,8 +140,12 @@ public:
   ExportSettingsContent(int inputSampleRate,
                         const std::optional<ExportSettings> &savedSettings,
                         std::function<void(std::optional<ExportSettings>)> done)
-      : onDone(std::move(done)) {
+      : onDone(std::move(done)),
+        preFocus(juce::Component::getCurrentlyFocusedComponent()) {
     setOpaque(false);
+    setTitle(TR("export.title"));
+    setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
+    setWantsKeyboardFocus(false);
 
     addAndMakeVisible(title);
     title.setText(TR("export.title"), juce::dontSendNotification);
@@ -192,11 +197,43 @@ public:
     exportButton.addListener(this);
   }
 
+  void focusFormatForScreenReader() {
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+      return;
+
+    auto safeThis = juce::Component::SafePointer<ExportSettingsContent>(this);
+    juce::MessageManager::callAsync([safeThis]
+    {
+      if (auto *self = safeThis.getComponent())
+        if (self->isShowing())
+          self->formatBox.grabKeyboardFocus();
+    });
+  }
+
   ~ExportSettingsContent() override {
+    if (!completed && onDone)
+      onDone(std::nullopt);
+    if (auto *prev = preFocus.getComponent())
+      if (prev->isShowing() && prev->getWantsKeyboardFocus())
+        prev->grabKeyboardFocus();
     cancelButton.removeListener(this);
     exportButton.removeListener(this);
     cancelButton.setLookAndFeel(nullptr);
     exportButton.setLookAndFeel(nullptr);
+  }
+
+  bool keyPressed(const juce::KeyPress &key) override {
+    if (key == juce::KeyPress::escapeKey)
+    {
+      finishWith(std::nullopt);
+      return true;
+    }
+    if (key == juce::KeyPress::returnKey)
+    {
+      finishWith(getSettings());
+      return true;
+    }
+    return false;
   }
 
   void paint(juce::Graphics &g) override {
@@ -257,6 +294,7 @@ private:
     label.setColour(juce::Label::textColourId, APP_COLOR_TEXT_PRIMARY);
     label.setFont(AppFont::getFont(15.0f));
     label.setJustificationType(juce::Justification::centredLeft);
+    box.setTitle(labelText);
     box.addItemList(items, 1);
     box.setSelectedId(selectedId, juce::dontSendNotification);
   }
@@ -292,21 +330,26 @@ private:
     return settings;
   }
 
-  void buttonClicked(juce::Button *button) override {
-    auto closeWith = [this](std::optional<ExportSettings> result) {
-      if (onDone)
-        onDone(std::move(result));
-      if (auto *dw = findParentComponentOfClass<juce::DialogWindow>())
-        dw->exitModalState(0);
-    };
+  void finishWith(std::optional<ExportSettings> result) {
+    if (completed)
+      return;
+    completed = true;
+    if (onDone)
+      onDone(std::move(result));
+    if (auto *dw = findParentComponentOfClass<juce::DialogWindow>())
+      dw->exitModalState(0);
+  }
 
+  void buttonClicked(juce::Button *button) override {
     if (button == &exportButton)
-      closeWith(getSettings());
+      finishWith(getSettings());
     else if (button == &cancelButton)
-      closeWith(std::nullopt);
+      finishWith(std::nullopt);
   }
 
   std::function<void(std::optional<ExportSettings>)> onDone;
+  juce::Component::SafePointer<juce::Component> preFocus;
+  bool completed = false;
   juce::Rectangle<int> cardBounds;
   juce::Label title;
   juce::Label formatLabel, sampleRateLabel, bitDepthLabel, channelsLabel;
@@ -338,6 +381,7 @@ void showExportSettingsDialogAsync(
       window->centreAroundComponent(parent, dialogWidth, dialogHeight);
     else
       window->centreWithSize(dialogWidth, dialogHeight);
+    content->focusFormatForScreenReader();
   }
 }
 

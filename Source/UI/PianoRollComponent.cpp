@@ -1,6 +1,6 @@
 #include "PianoRollComponent.h"
 #include "Accessibility/PianoRollAccessibilityController.h"
-#include "Accessibility/ScreenReaderAnnouncer.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include <map>
 #include "../Utils/PitchMacroScope.h"
 #include "../Utils/AppLogger.h"
@@ -2500,7 +2500,10 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
                           .withDeletionCheck(*this),
                       [safeThis, choice](int result)
     {
-      if (safeThis == nullptr || !safeThis->project || result == 0)
+      if (safeThis == nullptr)
+        return;
+      AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+      if (!safeThis->project || result == 0)
         return;
       if (*choice == 1)
       {
@@ -2573,7 +2576,10 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
         juce::Component::SafePointer<PianoRollComponent> safeThis(this);
         menu.showMenuAsync(juce::PopupMenu::Options().withDeletionCheck(*this),
                            [safeThis](int result) {
-                             if (safeThis != nullptr && result == 1)
+                             if (safeThis == nullptr)
+                               return;
+                             AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+                             if (result == 1)
                                safeThis->setChordSegmentation({}, TR("chord_track.detect_again"));
                            });
       }
@@ -4856,6 +4862,17 @@ void PianoRollComponent::refreshLocalisedText()
   resetButton.setTitle(TR("tooltip.restore_original"));
 }
 
+bool PianoRollComponent::hasResettableEdits(Note &note) const
+{
+  const auto targets = getResetTargetNotes(note);
+  return std::any_of(targets.begin(), targets.end(), [](const Note* n)
+  {
+    return n != nullptr &&
+           (hasPitchEdits(*n) || hasFormantEdits(*n) ||
+            hasAmplitudeEdits(*n) || hasTimingEdits(*n));
+  });
+}
+
 void PianoRollComponent::showResetMenu(Note &note)
 {
   juce::PopupMenu menu;
@@ -4894,7 +4911,10 @@ void PianoRollComponent::showResetMenu(Note &note)
   menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&resetButton),
                      [safeThis, notePtr](int result)
   {
-    if (safeThis == nullptr || !safeThis->project || result == 0)
+    if (safeThis == nullptr)
+      return;
+    AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+    if (!safeThis->project || result == 0)
       return;
     auto& notes = safeThis->project->getNotes();
     if (std::none_of(notes.begin(), notes.end(),
@@ -5381,8 +5401,10 @@ void PianoRollComponent::showPolyphonicMenu(float worldX, float worldY)
   juce::Component::SafePointer<PianoRollComponent> safeThis(this);
   menu.showMenuAsync(juce::PopupMenu::Options().withDeletionCheck(*this),
                      [safeThis](int result) {
-                       if (safeThis == nullptr || result == 0 ||
-                           !safeThis->isPolyphonicActive())
+                       if (safeThis == nullptr)
+                         return;
+                       AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);
+                       if (result == 0 || !safeThis->isPolyphonicActive())
                          return;
                        auto &l = *safeThis->polyphonicLayer;
                        switch (result)
@@ -5614,6 +5636,7 @@ void PianoRollComponent::showChordEditor(double projectSeconds)
     };
   }
   chordEditor->setTextToShowWhenEmpty(TR("chord_track.type_hint"), APP_COLOR_TEXT_MUTED);
+  chordEditor->setTitle(TR("a11y.edit_chord_prompt"));
 
   chordEditStart = shown.startSeconds;
   chordEditEnd = shown.endSeconds;
@@ -5733,12 +5756,19 @@ void PianoRollComponent::retuneChordSpan(double startSeconds, double endSeconds,
     showChordMessage(startSeconds, endSeconds,
                      TR("chord_track.already_fits").replace("{chord}", chordName));
   }
+  else if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+  {
+    // Queue the applied chord announcement so it does not interrupt focus restoration.
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, chordName, false);
+  }
   repaint();
 }
 
 void PianoRollComponent::showChordMessage(double startSeconds, double endSeconds,
                                           const juce::String &text)
 {
+  if (text.isNotEmpty() && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, text, false);
   if (chordMessage == nullptr)
   {
     chordMessage = std::make_unique<juce::BubbleMessageComponent>(300);

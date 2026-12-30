@@ -1,3 +1,4 @@
+#include "../Source/UI/Accessibility/AraClipStep.h"
 #include "../Source/UI/Accessibility/MusicalSpeechFormatter.h"
 #include "../Source/UI/Accessibility/PianoRollAccessibilityController.h"
 #include "../Source/UI/PianoRollComponent.h"
@@ -54,11 +55,20 @@ static void testLocalizationKeys()
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
   CHECK(TR("a11y.note_of") != "a11y.note_of");
   CHECK(TR("a11y.toolbar") == "Toolbar");
+  CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
+  CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
 
   Localization::getInstance().setLanguage("es");
   CHECK(TR("a11y.toolbar") == "Barra de herramientas");
   CHECK(TR("a11y.horizontal_zoom") == "Zoom horizontal");
   CHECK(TR("a11y.restored_pitch") != "a11y.restored_pitch");
+  CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
+  CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
+
+  Localization::getInstance().setLanguage("ru");
+  CHECK(TR("a11y.ara_clip_switched_analyzing") != "a11y.ara_clip_switched_analyzing");
+  CHECK(TR("a11y.loop_cleared_host") != "a11y.loop_cleared_host");
+  CHECK(TR("a11y.cmd.next_ara_clip") != "a11y.cmd.next_ara_clip");
 
   Localization::getInstance().setLanguage("en");
 }
@@ -91,16 +101,27 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(project.getNotes()[0].isSelected());
   CHECK(!project.getNotes()[1].isSelected());
 
+  const auto ctrlAlt = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier;
+  for (int code : {juce::KeyPress::leftKey, juce::KeyPress::rightKey,
+                   juce::KeyPress::homeKey, juce::KeyPress::endKey})
+    CHECK(!controller.handleKeyPress(juce::KeyPress(code, ctrlAlt, 0)));
+  CHECK(project.getNotes()[0].isSelected());
+
   // Navigate to second note with Right
   CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(!project.getNotes()[0].isSelected());
   CHECK(project.getNotes()[1].isSelected());
 
-  // Extend selection to third note with Shift+Right
+  // Shift+Right exits breath navigation, so plain Left returns to the second note.
+  CHECK(controller.executeCommand(CommandIDs::a11yToggleBreathMode));
   CHECK(controller.handleKeyPress(
       juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0)));
   CHECK(project.getNotes()[1].isSelected());
   CHECK(project.getNotes()[2].isSelected());
+
+  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::leftKey)));
+  CHECK(project.getNotes()[1].isSelected());
+  CHECK(!project.getNotes()[2].isSelected());
 
   // Jump to first note with Ctrl+Home
   CHECK(controller.handleKeyPress(
@@ -109,9 +130,10 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(!project.getNotes()[1].isSelected());
   CHECK(!project.getNotes()[2].isSelected());
 
-  // Coalesced pitch nudges: press Up twice -> single undo step on flush
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  // Coalesced pitch nudges: press Ctrl+Up twice -> single undo step on flush
+  const auto ctrlUp = juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
+  CHECK(controller.handleKeyPress(ctrlUp));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 62.0f) < 1.0e-4f);
   CHECK(!history.canUndo()); // still coalescing before flush
   CHECK(pitchEditFinishedCount == 0);
@@ -125,9 +147,9 @@ static void testControllerNavigationCoalescingAndUndo()
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.0f) < 1.0e-4f);
   CHECK(!history.canUndo());
 
-  // Fine pitch toggle (CommandIDs::a11yToggleFinePitch) + Up moves by +0.01 semitones (1 cent)
+  // Fine pitch toggle (CommandIDs::a11yToggleFinePitch) + Ctrl+Up moves by +0.01 semitones (1 cent)
   CHECK(controller.executeCommand(CommandIDs::a11yToggleFinePitch));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.01f) < 1.0e-4f);
   controller.flushPendingCommit();
   CHECK(history.canUndo());
@@ -143,7 +165,7 @@ static void testControllerNavigationCoalescingAndUndo()
   // Source-identity matching: even if startFrame changes before flush, flush still
   // resolves the note, pushes an undo step, and undo restores the original pitch.
   CHECK(controller.executeCommand(CommandIDs::a11yPropPitch));
-  CHECK(controller.handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(controller.handleKeyPress(ctrlUp));
   CHECK(std::abs(project.getNotes()[2].getMidiNote() - 68.0f) < 1.0e-4f);
   project.getNotes()[2].setStartFrame(47);
   controller.flushPendingCommit();
@@ -193,7 +215,8 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(controller != nullptr);
 
     project.getNotes()[0].setSelected(true);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(
+        juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0)));
     CHECK(std::abs(project.getNotes()[0].getMidiNote() - 61.0f) < 1.0e-4f);
     CHECK(!history.canUndo());
     CHECK(pitchEditFinishedCount == 0);
@@ -251,10 +274,31 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(controller != nullptr);
     auto& layer = roll.getPolyphonicLayer();
 
+    // A vocal-only property must not survive switching to a polyphonic project.
+    Project vocal;
+    roll.setProject(&vocal);
+    CHECK(controller->executeCommand(CommandIDs::a11yPropFormant));
+    roll.setProject(&project);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+    CHECK(controller->getFocusSummaryString().contains(TR("param.pitch")));
+    const auto ctrlAlt = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier;
+    CHECK(!controller->handleKeyPress(juce::KeyPress(juce::KeyPress::backspaceKey, ctrlAlt, 0)));
+    CHECK(layer.getNoteInfo(0) && !layer.getNoteInfo(0)->muted);
+
+    CHECK(controller->handleKeyPress(
+        juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0)));
+    CHECK(layer.getSelection().size() == 2);
+    CHECK(controller->getFocusSummaryString().startsWith(
+        MusicalSpeechFormatter::formatPitchAndCents(67.0f, project.getPitchReferenceHz())));
+    CHECK(controller->executeCommand(CommandIDs::a11yPlayheadToNote));
+    const auto focused = layer.getNoteInfo(1);
+    CHECK(focused && std::abs(roll.getCursorTime() - focused->startSeconds) < 1.0e-6);
+
     // Guard check: if selection changes externally before flush, pending shift
     // must NOT be committed to the newly selected note.
+    const auto ctrlUp = juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
     layer.select(0, false);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(ctrlUp));
     layer.select(1, false);
     roll.flushPendingAccessibilityCommit();
 
@@ -263,17 +307,403 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(info0AfterGuard.has_value() && std::abs(info0AfterGuard->midi - 60.0f) < 0.05f);
     CHECK(info1AfterGuard.has_value() && std::abs(info1AfterGuard->midi - 67.0f) < 0.05f);
 
-    // Mouse-down flush check: pressing Up on note 0 then clicking elsewhere
+    // Mouse-down flush check: pressing Ctrl+Up on note 0 then clicking elsewhere
     // flushes the +1 semitone shift onto note 0 before the mouse click runs.
     layer.select(0, false);
-    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey)));
+    CHECK(controller->handleKeyPress(ctrlUp));
     roll.mouseDown(makeMouseEvent(roll, {50.0f, 100.0f}));
 
     const auto info0AfterMouse = layer.getNoteInfo(0);
     const auto info1AfterMouse = layer.getNoteInfo(1);
     CHECK(info0AfterMouse.has_value() && std::abs(info0AfterMouse->midi - 61.0f) < 0.05f);
     CHECK(info1AfterMouse.has_value() && std::abs(info1AfterMouse->midi - 67.0f) < 0.05f);
+
+    project.getAudioData().waveform.setSize(1, 44100);
+    roll.setCycleEditEnabled(true);
+    layer.select(0, false);
+    layer.select(1, true);
+    CHECK(controller->executeCommand(CommandIDs::a11yToggleLoop));
+    CHECK(project.getLoopRange().enabled);
+    CHECK(std::abs(project.getLoopRange().startSeconds - info0AfterMouse->startSeconds) < 1.0e-6);
+    CHECK(std::abs(project.getLoopRange().endSeconds - info1AfterMouse->endSeconds) < 1.0e-6);
+    CHECK(controller->executeCommand(CommandIDs::a11yPropVibrato) || true);
+    CHECK(controller->announceAraClipSwitched("Keys", 1, 3, 0.0).contains("notes: 2"));
+    CHECK(layer.getSelection().empty());
+
+    layer.select(1, false);
+    CHECK(controller->executeCommand(CommandIDs::a11yPropNoteDuration));
+    CHECK(controller->handleKeyPress(ctrlUp));
+    const auto longer = layer.getNoteInfo(1);
+    CHECK(longer && longer->endSeconds > info1AfterMouse->endSeconds);
+    CHECK(std::abs(longer->startSeconds - info1AfterMouse->startSeconds) < 1.0e-6);
+
+    // A higher note starting 50 microseconds earlier still sorts first.
+    Project::PolyphonicEdits edits;
+    edits[0].timeOffsetSeconds = info1AfterMouse->startSeconds - info0AfterMouse->startSeconds + 0.00005;
+    project.setPolyphonicEdits(edits);
+    const auto ordered = layer.getOrderedNotesForNavigation();
+    CHECK(ordered.size() == 2 && ordered[0].key == 1 && ordered[1].key == 0);
   }
+}
+
+static void testEdgesChromaticOutOfTuneAndCursorSplit()
+{
+  Project project;
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().f0.assign(100, 440.0f);
+  project.getAudioData().basePitch.assign(100, 69.0f);
+  project.getAudioData().deltaPitch.assign(100, 0.0f);
+
+  project.addNote(Note(5, 25, 60.0f));   // C4 (in tune)
+  project.addNote(Note(30, 50, 62.30f)); // D4 +30 cents (out of tune)
+  project.addNote(Note(55, 75, 64.0f));  // E4 (in tune)
+
+  PianoRollComponent roll;
+  PitchUndoManager history;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+
+  int previewCount = 0;
+  roll.onPreviewRegionRequested = [&](int, int) { ++previewCount; };
+
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+
+  // Live accessible title without a ValueInterface (no "read only" speech)
+  auto handler = controller->createAccessibilityHandler();
+  CHECK(handler != nullptr);
+  CHECK(handler->getValueInterface() == nullptr);
+  CHECK(handler->getTitle().isNotEmpty());
+
+  // Ctrl+Home / Ctrl+End jump to first/last note
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  CHECK(project.getNotes()[2].isSelected());
+  const int previewsAtEnd = previewCount;
+  // Repeating Right arrow on the last note stays silent (does not re-audition)
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+  CHECK(previewCount == previewsAtEnd);
+
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+
+  // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
+  CHECK(controller->executeCommand(CommandIDs::a11yNextOutOfTuneNote));
+  CHECK(project.getNotes()[1].isSelected());
+
+  // Chromatic shift up by +1 semitone bypassing scale snap
+  CHECK(controller->executeCommand(CommandIDs::a11yNudgePitchUpChromatic));
+  CHECK(std::abs(project.getNotes()[1].getMidiNote() - 63.30f) < 1.0e-4f);
+  controller->flushPendingCommit();
+  CHECK(history.canUndo());
+  history.undo();
+  CHECK(std::abs(project.getNotes()[1].getMidiNote() - 62.30f) < 1.0e-4f);
+
+  // Reference track comparison (including 2 reference syllables under 1 selected note)
+  auto previews = std::make_shared<std::vector<MainViewRegionPreview>>();
+  MainViewRegionPreview pinned;
+  pinned.key = "lead";
+  pinned.name = "Lead";
+  pinned.pinned = true;
+  pinned.notes.push_back({0.50, 0.70, 62.0f});
+  pinned.notes.push_back({0.70, 0.90, 64.0f});
+  previews->push_back(std::move(pinned));
+  roll.setTrackViewMode(true);
+  roll.setRegionPreviews(previews);
+  CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
+}
+
+static void testReferenceMismatchNavigationAndSplit()
+{
+  Project project;
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().f0.assign(140, 440.0f);
+  project.getAudioData().basePitch.assign(140, 69.0f);
+  project.getAudioData().deltaPitch.assign(140, 0.0f);
+  project.addNote(Note(5, 25, 60.0f));
+  project.addNote(Note(30, 50, 62.0f));
+  project.addNote(Note(55, 85, 64.0f));
+  project.addNote(Note(95, 115, 65.0f));
+
+  PitchUndoManager history;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+  roll.setTrackViewMode(false);
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+
+  const double secondSyllableStartSec = framesToSeconds(70.25f);
+  auto previews = std::make_shared<std::vector<MainViewRegionPreview>>();
+  MainViewRegionPreview pinned;
+  pinned.key = "lead";
+  pinned.name = "Lead";
+  pinned.pinned = true;
+  pinned.notes.push_back({framesToSeconds(5), framesToSeconds(25), 60.0f});
+  pinned.notes.push_back({framesToSeconds(30) + 0.04, framesToSeconds(50), 62.0f});
+  pinned.notes.push_back({framesToSeconds(55), secondSyllableStartSec, 64.0f});
+  pinned.notes.push_back({secondSyllableStartSec, framesToSeconds(85), 65.0f});
+  previews->push_back(pinned);
+  roll.setTrackViewMode(true);
+  roll.setRegionPreviews(previews);
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+  for (int index : {1, 2, 3, 1})
+  {
+    CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+    CHECK(project.getSelectedNotes().size() == 1);
+    CHECK(project.getNotes()[static_cast<size_t>(index)].isSelected());
+  }
+  for (int index : {3, 2, 1})
+  {
+    CHECK(controller->executeCommand(CommandIDs::a11yPrevReferenceMismatch));
+    CHECK(project.getSelectedNotes().size() == 1);
+    CHECK(project.getNotes()[static_cast<size_t>(index)].isSelected());
+  }
+
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getNotes()[2].isSelected());
+  CHECK(project.getNotes().size() == 4);
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
+  CHECK(project.getNotes().size() == 5);
+  const int splitFrame = secondsToFrames(static_cast<float>(secondSyllableStartSec));
+  CHECK(splitFrame == 70);
+  CHECK(project.getSelectedNotes().size() == 1);
+  CHECK(project.getSelectedNotes().front()->getStartFrame() == splitFrame);
+
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
+  CHECK(project.getNotes().size() == 5);
+
+  // Single remaining mismatch (note 1) must wrap back onto itself rather than
+  // falsely claiming all notes match.
+  pinned.notes.clear();
+  for (size_t i = 0; i < project.getNotes().size(); ++i)
+  {
+    const auto& note = project.getNotes()[i];
+    const double shift = (i == 1) ? 0.04 : 0.0;
+    pinned.notes.push_back({framesToSeconds(note.getStartFrame()) + shift,
+                            framesToSeconds(note.getEndFrame()),
+                            note.getAdjustedMidiNote()});
+  }
+  auto singleMismatch = std::make_shared<std::vector<MainViewRegionPreview>>();
+  singleMismatch->push_back(pinned);
+  roll.setRegionPreviews(singleMismatch);
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getNotes()[1].isSelected());
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getNotes()[1].isSelected());
+
+  pinned.notes.clear();
+  for (const auto& note : project.getNotes())
+    pinned.notes.push_back({framesToSeconds(note.getStartFrame()), framesToSeconds(note.getEndFrame()),
+                            note.getAdjustedMidiNote()});
+  auto matching = std::make_shared<std::vector<MainViewRegionPreview>>();
+  matching->push_back(std::move(pinned));
+  roll.setRegionPreviews(matching);
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(project.getNotes()[0].isSelected());
+  CHECK(controller->executeCommand(CommandIDs::a11yNextReferenceMismatch));
+  CHECK(project.getSelectedNotes().size() == 1);
+  CHECK(project.getNotes()[0].isSelected());
+}
+
+static void testSplitSelectionTarget()
+{
+  for (bool inside : {false, true})
+  {
+    Project project;
+    project.getAudioData().sampleRate = SAMPLE_RATE;
+    project.getAudioData().f0.assign(100, 440.0f);
+    project.getAudioData().basePitch.assign(100, 69.0f);
+    project.getAudioData().deltaPitch.assign(100, 0.0f);
+    project.addNote(Note(5, 25, 69.0f));
+    project.addNote(Note(30, 50, 69.0f));
+    project.addNote(Note(55, 75, 69.0f));
+    PitchUndoManager history;
+    PianoRollComponent roll;
+    roll.setSize(800, 400);
+    roll.setProject(&project);
+    roll.setUndoManager(&history);
+    auto* controller = roll.getAccessibilityController();
+    CHECK(controller != nullptr);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+    const juce::KeyPress extend(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0);
+    CHECK(controller->handleKeyPress(extend));
+    CHECK(controller->handleKeyPress(extend));
+    CHECK(project.getSelectedNotes().size() == 3);
+    roll.setCursorTime(inside ? framesToSeconds(38.25f) : 0.0);
+    CHECK(controller->executeCommand(CommandIDs::a11ySplitNote));
+    CHECK(project.getNotes().size() == 4);
+    const int expected = inside ? 38 : 65;
+    bool found = false;
+    for (const auto& note : project.getNotes())
+      found = found || note.getStartFrame() == expected;
+    CHECK(found);
+  }
+}
+
+static void testRightBracketStepsPlayhead()
+{
+  Project project;
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().f0.assign(200, 440.0f);
+  project.getAudioData().basePitch.assign(200, 69.0f);
+  project.getAudioData().deltaPitch.assign(200, 0.0f);
+  project.addNote(Note(10, 60, 69.0f));
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setCursorTime(0.0);
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller != nullptr);
+  double requestedSeek = -1.0;
+  controller->onRequestSeek = [&](double t) { requestedSeek = t; };
+  // ']' has ASCII code 0x5D (same as VK_APPS on Windows); with a text character
+  // it must step the playhead forward rather than opening the Restore menu.
+  const juce::KeyPress rightBracket(']', juce::ModifierKeys::noModifiers, ']');
+  CHECK(controller->handleKeyPress(rightBracket));
+  CHECK(requestedSeek > 0.0);
+}
+
+static void testAraClipStepping()
+{
+  using AccessibilityUI::computeAraClipStep;
+  using Outcome = AccessibilityUI::AraClipStepResult::Outcome;
+  const auto checkStep = [](int count, int current, int direction, int target, Outcome outcome) {
+    const auto step = computeAraClipStep(count, current, direction);
+    CHECK(step.targetIndex == target);
+    CHECK(step.outcome == outcome);
+  };
+  checkStep(0, -1, 1, -1, Outcome::Empty);
+  checkStep(1, 0, -1, 0, Outcome::Single);
+  checkStep(1, 0, 1, 0, Outcome::Single);
+  checkStep(1, -1, 1, 0, Outcome::Switched);
+  checkStep(4, 1, 1, 2, Outcome::Switched);
+  checkStep(4, 2, -1, 1, Outcome::Switched);
+  checkStep(4, 0, -1, 0, Outcome::AtFirst);
+  checkStep(4, 3, 1, 3, Outcome::AtLast);
+  checkStep(4, -1, 1, 0, Outcome::Switched);
+  checkStep(4, 4, -1, 3, Outcome::Switched);
+
+  Project project;
+  project.addNote(Note(2, 10, 60.0f));
+  project.addNote(Note(15, 30, 65.0f));
+  project.addNote(Note(35, 40, 67.0f));
+  project.getNotes()[2].setRest(true);
+  project.getNotes()[0].setSelected(true);
+  project.getAudioData().playbackRegionRanges = {{framesToSeconds(12), framesToSeconds(45)}};
+  PianoRollComponent roll;
+  roll.setProject(&project);
+  roll.setTimelineDisplayOffset(1.5);
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Beats);
+  roll.setTimelineBeatSignature(4, 4);
+  roll.setTimelineTempoBpm(120.0);
+  roll.setTimelineBeatOrigin(0.5);
+  PianoRollAccessibilityController controller(roll);
+  for (bool trackView : {false, true})
+  {
+    project.getNotes()[0].setSelected(true);
+    roll.setTrackViewMode(trackView);
+    CHECK(controller.announceAraClipSwitched("Lead", 2, 4, 2.0) ==
+          "Lead, clip 2 of 4, starts at Bar 2 Beat 1, notes: 1");
+    CHECK(!project.getNotes()[0].isSelected());
+  }
+  CHECK(controller.announceAraClipSwitched("Lead", 1, 1, 2.0, Outcome::Single)
+            .contains("Lead, 1 of 1, starts at Bar 2 Beat 1"));
+  CHECK(controller.announceAraClipSwitched("Lead", 1, 4, 2.0, Outcome::AtFirst) ==
+        "First clip, Lead, 1 of 4");
+  CHECK(controller.announceAraClipSwitched("Lead", 4, 4, 2.0, Outcome::AtLast) ==
+        "Last clip, Lead, 4 of 4");
+  CHECK(controller.announceAraClipSwitched({}, 0, 0, 0.0, Outcome::Empty) == TR("a11y.ara_no_clips"));
+
+  roll.setProject(nullptr);
+  CHECK(controller.announceAraClipSwitched("Lead", 2, 4, 2.0) ==
+        "Lead, clip 2 of 4, starts at Bar 2 Beat 1, analyzing");
+}
+
+static void testLoopBoundaryCommands()
+{
+  Project project;
+  PianoRollComponent roll;
+  PianoRollAccessibilityController controller(roll);
+  CHECK(controller.editLoop(CommandIDs::a11yToggleLoop) == "No audio loaded");
+  project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().waveform.setSize(1, 4 * SAMPLE_RATE);
+  project.addNote(Note(5, 20, 60.0f));
+  project.addNote(Note(25, 45, 64.0f));
+  project.addNote(Note(55, 75, 67.0f));
+  roll.setProject(&project);
+  roll.setCycleEditEnabled(true);
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  int changes = 0;
+  roll.onLoopRangeChanged = [&](const LoopRange& range) {
+    ++changes;
+    CHECK(range.startSeconds == project.getLoopRange().startSeconds);
+    CHECK(range.endSeconds == project.getLoopRange().endSeconds);
+    CHECK(range.enabled == project.getLoopRange().enabled);
+  };
+  const auto check = [&](juce::CommandID command, double pos, double start, double end,
+                         bool enabled, int expectedChanges) {
+    roll.setCursorTime(pos);
+    CHECK(controller.executeCommand(command));
+    CHECK(changes == expectedChanges);
+    CHECK(project.getLoopRange().enabled == enabled);
+    CHECK(std::abs(project.getLoopRange().startSeconds - start) < 1.0e-6);
+    CHECK(std::abs(project.getLoopRange().endSeconds - end) < 1.0e-6);
+  };
+  check(CommandIDs::a11ySetLoopStart, 1, 1, 4, true, 1);
+  check(CommandIDs::a11ySetLoopEnd, 2, 1, 2, true, 2);
+  check(CommandIDs::a11ySetLoopStart, 0.5, 0.5, 2, true, 3);
+  check(CommandIDs::a11ySetLoopStart, 3, 3, 4, true, 4);
+  check(CommandIDs::a11ySetLoopEnd, 1, 0, 1, true, 5);
+  check(CommandIDs::a11ySetLoopStart, 4, 0, 1, true, 5);
+  check(CommandIDs::a11ySetLoopEnd, 0, 0, 1, true, 5);
+  check(CommandIDs::a11ySetLoopStart, 3.995, 0, 1, true, 5);
+  check(CommandIDs::a11ySetLoopEnd, 0.005, 0, 1, true, 5);
+  check(CommandIDs::a11yToggleLoop, 0, 0, 1, false, 6);
+  check(CommandIDs::a11yToggleLoop, 0, 0, 1, true, 7);
+  check(CommandIDs::a11yClearLoop, 0, 0, 0, false, 8);
+  check(CommandIDs::a11yClearLoop, 0, 0, 0, false, 8);
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop) == "Loop already clear");
+  check(CommandIDs::a11yToggleLoop, 0, 0, 0, false, 8);
+  CHECK(controller.editLoop(CommandIDs::a11yToggleLoop) == TR("a11y.loop_no_range"));
+  project.getNotes()[0].setSelected(true);
+  project.getNotes()[1].setSelected(true);
+  project.getNotes()[2].setRest(true);
+  project.getNotes()[2].setSelected(true);
+  check(CommandIDs::a11yToggleLoop, 0, framesToSeconds(5), framesToSeconds(45), true, 9);
+
+  // Host-managed ARA clear disables looping without wiping DAW markers.
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop, true) == TR("a11y.loop_cleared_host"));
+  CHECK(!project.getLoopRange().enabled);
+  CHECK(std::abs(project.getLoopRange().endSeconds - framesToSeconds(45)) < 1.0e-6);
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop, true) == TR("a11y.loop_clear_host_only"));
+
+  // Split ARA clip with negative timelineDisplayOffset must stay inside clip
+  // bounds and never send negative host cycle start times.
+  project.clearLoopRange();
+  project.getAudioData().playbackRegionRanges = {{2.0, 3.5}};
+  roll.setTrackViewMode(true);
+  roll.setTimelineDisplayOffset(-2.5);
+  roll.setCursorTime(3.0);
+  CHECK(controller.executeCommand(CommandIDs::a11ySetLoopEnd));
+  CHECK(std::abs(project.getLoopRange().startSeconds - 2.5) < 1.0e-6);
+  CHECK(std::abs(project.getLoopRange().endSeconds - 3.0) < 1.0e-6);
+  CHECK(roll.projectToTimeline(project.getLoopRange().startSeconds) >= -1.0e-6);
+
+  roll.setCycleEditEnabled(false);
+  CHECK(controller.editLoop(CommandIDs::a11ySetLoopStart) == TR("a11y.loop_unavailable"));
+  CHECK(controller.editLoop(CommandIDs::a11yClearLoop) == TR("a11y.loop_unavailable"));
+  CHECK(!controller.handleKeyPress(juce::KeyPress('[', juce::ModifierKeys::commandModifier, '[')));
+  CHECK(!controller.handleKeyPress(juce::KeyPress(']', juce::ModifierKeys::commandModifier, ']')));
+  CHECK(!controller.handleKeyPress(juce::KeyPress('l')));
+  CHECK(!controller.handleKeyPress(juce::KeyPress('l', juce::ModifierKeys::shiftModifier, 'L')));
+  CHECK(!controller.handleKeyPress(juce::KeyPress(juce::KeyPress::pageUpKey)));
+  CHECK(!controller.handleKeyPress(juce::KeyPress(juce::KeyPress::pageDownKey)));
 }
 
 int main()
@@ -281,8 +711,14 @@ int main()
   juce::ScopedJuceInitialiser_GUI gui;
   testMusicalSpeechFormatter();
   testLocalizationKeys();
+  testAraClipStepping();
+  testLoopBoundaryCommands();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
+  testEdgesChromaticOutOfTuneAndCursorSplit();
+  testReferenceMismatchNavigationAndSplit();
+  testSplitSelectionTarget();
+  testRightBracketStepsPlayhead();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;
 }

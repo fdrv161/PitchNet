@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "AraClipStep.h"
 #include "../../Models/Project.h"
 #include "../../Utils/TransformParams.h"
 
@@ -65,6 +66,13 @@ public:
     /** Speaks a message associated with the piano roll. */
     void announce(const juce::String& message, bool interrupt = true) const;
 
+    /** Applies a loop command and returns its localized status for announcement. */
+    juce::String editLoop(juce::CommandID commandID, bool hostManagedLoop = false);
+
+    juce::String announceAraClipSwitched(const juce::String& name, int index, int total,
+                                         double hostStartSeconds,
+                                         AraClipStepResult::Outcome outcome = AraClipStepResult::Outcome::Switched);
+
     /** Concise live status string read when NVDA queries current focus (NVDA+Tab). */
     juce::String getFocusSummaryString() const;
 
@@ -88,6 +96,12 @@ private:
     // Navigation & selection
     bool navigateNotes(int direction, bool extendSelection);
     bool navigateFirstOrLast(bool toLast);
+    bool navigateOutOfTuneNotes(int direction);
+    bool navigateReferenceMismatch(int direction);
+    bool splitSelectedNoteAtReferenceBoundary();
+    Note* getSplitTarget(const std::vector<Note*>& selected, double cursor) const;
+    bool splitAndFocus(Note* target, int splitFrame, const char* messageKey, int offsetMs = 0);
+    bool navigatePolyphonicChordGroup(int direction);
     bool stepPlayhead(int direction, bool fullBar);
     bool movePlayheadToSelectedNote();
     bool selectNoteAtPlayhead();
@@ -100,7 +114,8 @@ private:
     void cycleProperty(int direction);
     void setPropertyMode(PropertyMode mode, bool speak = true);
     bool adjustActiveProperty(int direction, const juce::ModifierKeys& mods);
-    bool adjustVocalPitchSemitones(float deltaSemitones, bool fineCents);
+    bool adjustVocalPitchSemitones(float deltaSemitones, bool fineCents, bool bypassScaleSnap = false);
+    bool adjustPitchChromaticStep(int direction);
     bool adjustVocalTiming(bool moveStart, bool moveEnd, int direction, bool coarse, bool bypassSnap);
     bool adjustVocalTransform(PropertyMode mode, int direction, bool coarse, bool fine);
     bool adjustVocalGainOrSibilant(bool sibilant, int direction, bool coarse, bool fine);
@@ -112,6 +127,8 @@ private:
     void playSingleNoteAutoPreview(int startFrame, int endFrame);
     bool quickSnapSelectedNotes();
     bool splitOrMergeSelectedNotes(bool merge);
+    bool speakReferenceComparison() const;
+    double getEffectiveCursorProjectSeconds() const;
     bool resetSelectedNotes(bool restoreAll);
     bool openRestoreContextMenu();
 
@@ -128,6 +145,10 @@ private:
     juce::String propertyName(PropertyMode mode) const;
     juce::String currentPropertyValueString(PropertyMode mode) const;
     juce::String formatProjectSeconds(double projectSeconds) const;
+    juce::String buildReferenceSummary(double noteStartSec, double noteEndSec,
+                                       float noteMidi, int refHz, bool brief) const;
+    juce::String buildReferenceEdgeHint(double noteStartSec, double noteEndSec,
+                                        bool isStartEdge) const;
 
     void beginVocalMidiCoalesce(const std::vector<Note*>& notes);
     void beginVocalToolCoalesce(const std::vector<Note*>& notes);

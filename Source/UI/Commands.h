@@ -51,7 +51,7 @@ namespace CommandIDs
         // Pitch Tool Commands (0x2050-0x205F)
         fourierFilter       = 0x2050,
 
-        // Accessibility Commands (0x2060-0x208F, registered only when a screen reader is active)
+        // Accessibility Commands (0x2060-0x2099, registered only when a screen reader is active)
         a11yNextLandmark        = 0x2060,
         a11yPrevLandmark        = 0x2061,
         a11yToggleParameters    = 0x2062,
@@ -84,6 +84,22 @@ namespace CommandIDs
         a11yPropVibrato         = 0x2086,
         a11yPropFormant         = 0x2087,
         a11yPropAmplitude       = 0x2088,
-        a11yPropSibilantBalance = 0x2089
+        a11yPropSibilantBalance = 0x2089,
+        a11yNudgePitchUpChromatic   = 0x208A,
+        a11yNudgePitchDownChromatic = 0x208B,
+        a11yNextOutOfTuneNote       = 0x208C,
+        a11yPrevOutOfTuneNote       = 0x208D,
+        a11yCompareReference        = 0x208E,
+        a11yNextChordGroup          = 0x208F,
+        a11yPrevChordGroup          = 0x2090,
+        a11yNextReferenceMismatch   = 0x2091,
+        a11yPrevReferenceMismatch   = 0x2092,
+        a11ySplitAtReference        = 0x2093,
+        a11yNextAraClip             = 0x2094,
+        a11yPrevAraClip             = 0x2095,
+        a11ySetLoopStart            = 0x2096,
+        a11ySetLoopEnd              = 0x2097,
+        a11yToggleLoop              = 0x2098,
+        a11yClearLoop               = 0x2099
     };
 }

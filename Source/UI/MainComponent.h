@@ -256,6 +256,12 @@ public:
   void setOnTrackViewModeChanged(std::function<void(bool)> callback) override {
     onTrackViewModeChanged = std::move(callback);
   }
+  void setOnStepAraClipRequested(std::function<void(int)> callback) override {
+    onStepAraClipRequested = std::move(callback);
+  }
+  void announceAraClipSwitch(const juce::String &name, int index, int total,
+                             double hostStartSeconds,
+                             AccessibilityUI::AraClipStepResult::Outcome outcome) override;
   void setOnRegionActivationRequested(
       std::function<void(const juce::String &)> callback) override {
     onRegionActivationRequested = std::move(callback);
@@ -305,6 +311,8 @@ public:
   // supports it)
   std::function<void(bool shouldPlay)> onRequestHostPlayState;
   std::function<void()> onRequestHostStop;
+  std::function<void(int)> onStepAraClipRequested;
+  void stepAraClip(int direction);
   std::function<void(double timeInSeconds)> onRequestHostSeek;
   std::function<void(double startSeconds, double endSeconds, bool enabled,
                      bool hasRange)>
@@ -324,7 +332,8 @@ public:
   void updateHostLoopRange(double startSeconds, double endSeconds,
                            bool enabled, bool hasRange) override;
   void notifyHostStopped() override; // Called when host stops playback
-  void triggerResynthesis() override; // Triggered by DAW parameter automation
+  void triggerResynthesis() override;
+  bool focusInitialAccessibilityTarget() override; // Triggered by DAW parameter automation
 
 private:
   void openFile();
@@ -608,6 +617,7 @@ private:
 
   std::unique_ptr<SettingsOverlay> settingsOverlay;
   std::unique_ptr<NavigationShortcutsOverlay> shortcutsOverlay;
+  juce::Component::SafePointer<juce::Component> preOverlayFocus;
   int appliedKeyMappingsVersion = -1;
   bool accessibilityCommandsRegistered = false;
   int screenReaderPollCounter = 0;
