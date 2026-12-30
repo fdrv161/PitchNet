@@ -586,6 +586,8 @@ static void testReferenceTimingAndSpeech()
   audio.f0.assign(180, 440.0f);
   audio.basePitch.assign(180, 69.0f);
   audio.deltaPitch.assign(180, 0.0f);
+  audio.melSpectrogram.resize(180);
+  audio.segmentChunkRanges = {{43, 86}};
   project.addNote(Note(43, 86, 69.0f));
   const double s = framesToSeconds(43);
   const double e = framesToSeconds(86);
@@ -968,6 +970,7 @@ static void testRightBracketStepsPlayhead()
 {
   Project project;
   project.getAudioData().sampleRate = SAMPLE_RATE;
+  project.getAudioData().waveform.setSize(1, static_cast<int>(SAMPLE_RATE * 2));
   project.getAudioData().f0.assign(200, 440.0f);
   project.getAudioData().basePitch.assign(200, 69.0f);
   project.getAudioData().deltaPitch.assign(200, 0.0f);
