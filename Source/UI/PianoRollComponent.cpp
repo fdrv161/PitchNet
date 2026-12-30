@@ -3937,7 +3937,10 @@ void PianoRollComponent::setPolyphonicAssignmentMode(bool enabled)
   flushPendingAccessibilityCommit();
   polyphonicLayer->setAssignmentMode(enabled);
   if (accessibilityController)
+  {
+    accessibilityController->onPolyphonicAssignmentModeChanged(enabled);
     accessibilityController->ensureChordNavigationValid();
+  }
   repaint();
 }
 

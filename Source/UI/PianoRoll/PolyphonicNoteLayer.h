@@ -243,10 +243,24 @@ public:
     double endSeconds = 0.0;
     bool muted = false;
     bool isCopy = false;
+    bool isCandidate = false;
   };
   /** Drawn notes sorted chronologically by played start time, then ascending pitch. */
   std::vector<AccessiblePolyNoteInfo> getOrderedNotesForNavigation() const;
   std::optional<AccessiblePolyNoteInfo> getNoteInfo(int key) const;
+  struct AssignmentTargetOption
+  {
+    int candidate = -1;
+    float ratio = 0.0f;
+    float midi = 0.0f;
+    bool valid() const { return candidate >= 0 || ratio > 0.0f; }
+  };
+  bool toggleAssignmentNoteActive(int key);
+  std::vector<AssignmentTargetOption> getAssignmentTargetsForNote(int key) const;
+  bool reassignNoteToTarget(int key, const AssignmentTargetOption &target);
+  bool splitAssignmentNoteAt(int key, double projectSeconds);
+  bool mergeAssignmentNoteWithPartner(int key);
+  std::optional<AssignmentAudition> getToneAuditionForKey(int key) const;
   bool shiftSelectionTimeSeconds(double deltaSeconds);
   bool stretchSelectionEdgeSeconds(bool startEdge, double deltaSeconds);
   bool snapSelectionPitch();
@@ -323,13 +337,9 @@ private:
   // ---- note assignment (PolyphonicNoteLayerAssignment.cpp) ----
   /** Where an assignment drag would put the note: on a candidate (its
    *  index) or on a harmonic of itself (ratio), or nowhere. */
-  struct AssignTarget
-  {
-    int candidate = -1;
-    float ratio = 0.0f;
-    float midi = 0.0f;
-    bool valid() const { return candidate >= 0 || ratio > 0.0f; }
-  };
+  using AssignTarget = AssignmentTargetOption;
+  void applyAssignmentTarget(int note, const AssignTarget &target);
+  AssignmentAudition assignmentTone(int key, int candidate, float ratio) const;
   void buildCandidateShapes(const std::vector<std::vector<float>> &levels, float scale,
                             float fallbackLevel);
   /** The note (active or candidate) under a world point, or -1. */

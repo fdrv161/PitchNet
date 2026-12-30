@@ -469,5 +469,21 @@
   "a11y.ref.started_earlier": "参考音符提前 {ms} 毫秒开始",
   "a11y.no_edits_to_restore": "没有可恢复的编辑",
   "a11y.chord_lane_hidden": "和弦轨已隐藏",
-  "a11y.prop.note_position": "音符位置"
+  "a11y.prop.note_position": "音符位置",
+  "a11y.assignment_note_threshold": "音符检测阈值",
+  "a11y.assignment_candidate_threshold": "候选音符显示阈值",
+  "a11y.assignment_all": "全部",
+  "a11y.assignment_candidate_item": "候选音符，{pitch}，{time}",
+  "a11y.assignment_candidate_preview": "试听候选音符 {pitch}",
+  "a11y.assignment_activated": "已激活，{pitch}",
+  "a11y.assignment_deactivated": "已停用，{pitch}",
+  "a11y.assignment_activate_first": "请先激活此候选音符",
+  "a11y.assignment_no_target": "此方向没有谐波或候选音符",
+  "a11y.assignment_moved_candidate": "已移至候选音符 {pitch}",
+  "a11y.assignment_moved_harmonic": "已移至 {pitch} ({ratio})",
+  "a11y.assignment_split_done": "音符已拆分",
+  "a11y.assignment_cannot_split": "音符太短，无法拆分",
+  "a11y.assignment_merged_done": "音符已合并",
+  "a11y.assignment_cannot_merge": "没有可合并的相邻音符",
+  "a11y.preview_pitch": "试听 {pitch}"
 }

@@ -466,5 +466,21 @@
   "a11y.ref.started_earlier": "referência começou {ms} ms antes",
   "a11y.no_edits_to_restore": "Nenhuma edição para restaurar",
   "a11y.chord_lane_hidden": "A faixa de acordes está oculta",
-  "a11y.prop.note_position": "Posição da nota"
+  "a11y.prop.note_position": "Posição da nota",
+  "a11y.assignment_note_threshold": "Limiar de detecção de notas",
+  "a11y.assignment_candidate_threshold": "Limiar de exibição de candidatas",
+  "a11y.assignment_all": "Todas",
+  "a11y.assignment_candidate_item": "Candidata, {pitch}, {time}",
+  "a11y.assignment_candidate_preview": "Ouvir candidata {pitch}",
+  "a11y.assignment_activated": "Ativada, {pitch}",
+  "a11y.assignment_deactivated": "Desativada, {pitch}",
+  "a11y.assignment_activate_first": "Ative esta candidata primeiro",
+  "a11y.assignment_no_target": "Sem harmônicos ou candidatas nessa direção",
+  "a11y.assignment_moved_candidate": "Movida para a candidata {pitch}",
+  "a11y.assignment_moved_harmonic": "Movida para {pitch} ({ratio})",
+  "a11y.assignment_split_done": "Nota dividida",
+  "a11y.assignment_cannot_split": "Nota muito curta para dividir",
+  "a11y.assignment_merged_done": "Notas unidas",
+  "a11y.assignment_cannot_merge": "Sem nota adjacente para unir",
+  "a11y.preview_pitch": "Ouvir {pitch}"
 }

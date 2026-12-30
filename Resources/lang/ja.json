@@ -464,5 +464,21 @@
   "a11y.ref.started_earlier": "リファレンスが {ms} ms 早く開始",
   "a11y.no_edits_to_restore": "元に戻せる編集がありません",
   "a11y.chord_lane_hidden": "コードトラックは非表示です",
-  "a11y.prop.note_position": "ノート位置"
+  "a11y.prop.note_position": "ノート位置",
+  "a11y.assignment_note_threshold": "ノート検出のしきい値",
+  "a11y.assignment_candidate_threshold": "候補表示のしきい値",
+  "a11y.assignment_all": "すべて",
+  "a11y.assignment_candidate_item": "候補、{pitch}、{time}",
+  "a11y.assignment_candidate_preview": "候補 {pitch} を試聴",
+  "a11y.assignment_activated": "有効化、{pitch}",
+  "a11y.assignment_deactivated": "無効化、{pitch}",
+  "a11y.assignment_activate_first": "先にこの候補を有効にしてください",
+  "a11y.assignment_no_target": "この方向に倍音や候補はありません",
+  "a11y.assignment_moved_candidate": "候補 {pitch} に移動",
+  "a11y.assignment_moved_harmonic": "{pitch} ({ratio}) に移動",
+  "a11y.assignment_split_done": "ノートを分割しました",
+  "a11y.assignment_cannot_split": "ノートが短すぎて分割できません",
+  "a11y.assignment_merged_done": "ノートを結合しました",
+  "a11y.assignment_cannot_merge": "結合できる隣のノートがありません",
+  "a11y.preview_pitch": "{pitch} を試聴"
 }

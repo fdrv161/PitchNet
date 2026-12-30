@@ -1,5 +1,7 @@
 #include "NoteAssignmentSlider.h"
 
+#include "../Accessibility/ScreenReaderAnnouncer.h"
+#include "../../Utils/Localization.h"
 #include <cmath>
 
 namespace
@@ -38,6 +40,147 @@ NoteAssignmentSlider::NoteAssignmentSlider()
 {
   ballPos = positionOf(ballProbability);
   bracketPos = positionOf(kDefaultBracket);
+  setWantsKeyboardFocus(false);
+  setMouseClickGrabsKeyboardFocus(false);
+  addAndMakeVisible(ballProxy);
+  addAndMakeVisible(bracketProxy);
+}
+
+void NoteAssignmentSlider::resized()
+{
+  auto bounds = getLocalBounds();
+  bracketProxy.setBounds(bounds.removeFromTop(getHeight() / 2));
+  ballProxy.setBounds(bounds);
+}
+
+void NoteAssignmentSlider::flushPendingBallCommit()
+{
+  if (!isTimerRunning())
+    return;
+  stopTimer();
+  if (onBallChanged)
+    onBallChanged(getBall());
+}
+
+NoteAssignmentSlider::Proxy::Proxy(NoteAssignmentSlider &owner, Handle h) : slider(owner), handle(h)
+{
+  setInterceptsMouseClicks(false, false);
+  setWantsKeyboardFocus(true);
+  setMouseClickGrabsKeyboardFocus(false);
+}
+
+void NoteAssignmentSlider::Proxy::focusLost(FocusChangeType)
+{
+  if (handle == Handle::ball)
+    slider.flushPendingBallCommit();
+}
+
+juce::String NoteAssignmentSlider::Proxy::valueText() const
+{
+  const bool ball = handle == Handle::ball;
+  const float p = ball ? slider.getBall() : slider.getBracket();
+  if (p <= 0.0f || (ball ? slider.ballPos : slider.bracketPos) >= kAllFrom)
+    return TR("a11y.assignment_all");
+  return (p < 0.1f ? juce::String(p * 100.0f, 1)
+                   : juce::String(juce::roundToInt(p * 100.0f))) + "%";
+}
+
+std::unique_ptr<juce::AccessibilityHandler> NoteAssignmentSlider::Proxy::createAccessibilityHandler()
+{
+  struct Value final : juce::AccessibilityTextValueInterface
+  {
+    explicit Value(Proxy &p) : proxy(p) {}
+    bool isReadOnly() const override { return false; }
+    juce::String getCurrentValueAsString() const override { return proxy.valueText(); }
+    void setValueAsString(const juce::String &text) override
+    {
+      if (text == TR("a11y.assignment_all"))
+        proxy.adjust(1.0f);
+      else if (text.containsAnyOf("0123456789"))
+        proxy.adjust(positionOf(text.getFloatValue() / 100.0f));
+    }
+    Proxy &proxy;
+  };
+  struct Handler final : juce::AccessibilityHandler
+  {
+    explicit Handler(Proxy &p)
+        : AccessibilityHandler(p, juce::AccessibilityRole::slider, {}, Interfaces{std::make_unique<Value>(p)}), proxy(p) {}
+    juce::String getTitle() const override
+    {
+      return proxy.handle == Handle::ball ? TR("a11y.assignment_note_threshold")
+                                          : TR("a11y.assignment_candidate_threshold");
+    }
+    Proxy &proxy;
+  };
+  return std::make_unique<Handler>(*this);
+}
+
+bool NoteAssignmentSlider::Proxy::keyPressed(const juce::KeyPress &key)
+{
+  const auto mods = key.getModifiers();
+  if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown())
+    return false;
+  using K = juce::KeyPress;
+  const int code = key.getKeyCode();
+  const float step = mods.isShiftDown() ? 0.005f : 0.02f;
+  const float pos = handle == Handle::ball ? slider.ballPos : slider.bracketPos;
+  if (code == K::leftKey || code == K::downKey) adjust(pos - step);
+  else if (code == K::rightKey || code == K::upKey) adjust(pos + step);
+  else if (code == K::pageDownKey) adjust(pos - 0.10f);
+  else if (code == K::pageUpKey) adjust(pos + 0.10f);
+  else if (code == K::homeKey) adjust(0.0f);
+  else if (code == K::endKey) adjust(1.0f);
+  else if (code == K::backspaceKey)
+    adjust(positionOf(handle == Handle::ball ? slider.defaultBall : kDefaultBracket), true);
+  else return false;
+  return true;
+}
+
+void NoteAssignmentSlider::Proxy::adjust(float position, bool reset)
+{
+  const bool ball = handle == Handle::ball;
+  const auto beforeText = valueText();
+  const float oldBallPos = slider.ballPos;
+  const float oldBallProb = slider.ballProbability;
+  const float next = juce::jlimit(ball ? 0.0f : slider.ballPos, 1.0f, position);
+  const float oldBracket = slider.bracketPos;
+  if (ball)
+  {
+    slider.ballPos = next;
+    slider.ballProbability = reset ? slider.defaultBall : probabilityAt(next);
+    slider.bracketPos = std::max(oldBracket, next);
+  }
+  else
+    slider.bracketPos = next;
+  const bool ballChanged = ball && (slider.ballPos != oldBallPos || slider.ballProbability != oldBallProb);
+  if (slider.bracketPos != oldBracket)
+  {
+    if (slider.onBracketChanged)
+      slider.onBracketChanged(slider.getBracket());
+    if (ball)
+      if (auto *handler = slider.bracketProxy.getAccessibilityHandler())
+        handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+  }
+  if (ballChanged)
+  {
+    if (slider.onBallDragging)
+      slider.onBallDragging(slider.getBall());
+    slider.startTimer(280);
+  }
+  slider.repaint();
+  const auto afterText = valueText();
+  // One speech channel per event: let UIA valueChanged speak normal updates
+  // and only announce explicitly when clamped at a limit without changing text.
+  if (afterText != beforeText)
+  {
+    if (auto *handler = getAccessibilityHandler())
+      handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
+  }
+  else if (next != position)
+  {
+    AccessibilityUI::ScreenReaderAnnouncer::announce(
+        *this, afterText + " " + TR("a11y.limit"), true);
+  }
 }
 
 float NoteAssignmentSlider::probabilityAt(float position)
@@ -59,6 +202,7 @@ float NoteAssignmentSlider::positionOf(float probability)
 
 void NoteAssignmentSlider::setBall(float probability)
 {
+  stopTimer();
   ballProbability = probability;
   ballPos = positionOf(probability);
   bracketPos = std::max(bracketPos, ballPos);
@@ -158,6 +302,7 @@ void NoteAssignmentSlider::mouseExit(const juce::MouseEvent &)
 
 void NoteAssignmentSlider::mouseDown(const juce::MouseEvent &e)
 {
+  flushPendingBallCommit();
   dragging = handleAt(e.position.y);
   ballAtPress = ballPos;
   const float handleX = xOf(dragging == Handle::ball ? ballPos : bracketPos);

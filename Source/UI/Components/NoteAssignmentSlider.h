@@ -27,10 +27,15 @@
  * The scale is logistic, so the probabilities that matter (a few percent to
  * a few tens of percent) get most of the track.
  */
-class NoteAssignmentSlider : public juce::Component, public juce::TooltipClient
+class NoteAssignmentSlider : public juce::Component, public juce::TooltipClient, private juce::Timer
 {
 public:
   NoteAssignmentSlider();
+  ~NoteAssignmentSlider() override { stopTimer(); }
+  void resized() override;
+  void flushPendingBallCommit();
+  juce::Component *getBallFocusProxy() { return &ballProxy; }
+  juce::Component *getBracketFocusProxy() { return &bracketProxy; }
 
   void setBall(float probability);
   void setBracket(float probability);
@@ -64,6 +69,18 @@ public:
 
 private:
   enum class Handle { none, ball, bracket };
+  struct Proxy final : juce::Component
+  {
+    Proxy(NoteAssignmentSlider &, Handle);
+    bool keyPressed(const juce::KeyPress &) override;
+    void focusLost(FocusChangeType) override;
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
+    juce::String valueText() const;
+    void adjust(float position, bool reset = false);
+    NoteAssignmentSlider &slider;
+    Handle handle;
+  };
+  void timerCallback() override { flushPendingBallCommit(); }
   juce::Rectangle<float> track() const;
   float xOf(float position) const;
   float positionAtX(float x) const;
@@ -79,4 +96,5 @@ private:
   juce::String lowerTooltip, upperTooltip;
   float grabOffset = 0.0f;
   float ballAtPress = 0.0f;
+  Proxy ballProxy{*this, Handle::ball}, bracketProxy{*this, Handle::bracket};
 };

@@ -635,5 +635,20 @@
   "a11y.ref.interval_octave": "октава",
   "a11y.ref.ms_short": "{sign}{ms} мс",
   "a11y.no_edits_to_restore": "Нет изменений для сброса",
-  "a11y.prop.note_position": "Позиция ноты"
+  "a11y.prop.note_position": "Позиция ноты",
+  "a11y.assignment_note_threshold": "Порог распознавания нот",
+  "a11y.assignment_candidate_threshold": "Порог отображения кандидатов",
+  "a11y.assignment_all": "Все",
+  "a11y.assignment_candidate_item": "Кандидат, {pitch}, {time}",
+  "a11y.assignment_candidate_preview": "Прослушивание кандидата {pitch}",
+  "a11y.assignment_activated": "Активирована, {pitch}",
+  "a11y.assignment_deactivated": "Деактивирована, {pitch}",
+  "a11y.assignment_activate_first": "Сначала активируйте кандидата",
+  "a11y.assignment_no_target": "В этом направлении нет гармоник или кандидатов",
+  "a11y.assignment_moved_candidate": "Перенесено на кандидата {pitch}",
+  "a11y.assignment_moved_harmonic": "Перенесено на {pitch} ({ratio})",
+  "a11y.assignment_split_done": "Нота разделена",
+  "a11y.assignment_cannot_split": "Нота слишком короткая для разделения",
+  "a11y.assignment_merged_done": "Ноты объединены",
+  "a11y.assignment_cannot_merge": "Нет соседней ноты для объединения"
 }

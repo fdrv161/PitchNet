@@ -293,6 +293,7 @@ public:
   // (PolyphonicNoteLayer::getAssignmentAudition); ends with
   // onPolyphonicDragFinished.
   std::function<void()> onPolyphonicAssignmentAudition;
+  std::function<void(int)> onAssignmentKeyAuditionRequested;
   std::function<void()> onNoteDragAuditionFinished;
   std::function<void(int midiNote)> onPianoKeyAudition;
   std::function<void()> onPianoKeyAuditionFinished;
