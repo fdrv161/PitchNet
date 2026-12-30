@@ -12,6 +12,7 @@
 
 #if JucePlugin_Enable_ARA
 #include "ARADocumentController.h"
+#include "../UI/Accessibility/AraClipStep.h"
 #include "PitchNetAudioModification.h"
 #endif
 
@@ -548,6 +549,9 @@ void PitchNetAudioProcessorEditor::setupARAMode() {
     return targets;
   });
 
+  mainView->setOnStepAraClipRequested(
+      [this](int direction) { stepActiveTrackAraClip(direction); });
+
   // Clicking inside an inactive region on the canvas makes it active in place.
   mainView->setOnRegionActivationRequested(
       [this](const juce::String &regionKey) {
@@ -942,12 +946,9 @@ PitchNetAudioProcessorEditor::collectAraPlaybackRegions() const {
   return regions;
 }
 
-void PitchNetAudioProcessorEditor::refreshAraRegionList() {
-  if (mainView == nullptr || getARAEditorView() == nullptr)
-    return;
-
-  const auto regions = collectAraPlaybackRegions();
-
+static std::vector<MainViewRegionEntry> makeAraRegionEntries(
+    const std::vector<juce::ARAPlaybackRegion *> &regions,
+    const juce::String &fallbackPrefix) {
   std::vector<MainViewRegionEntry> entries;
   entries.reserve(regions.size());
 
@@ -961,16 +962,21 @@ void PitchNetAudioProcessorEditor::refreshAraRegionList() {
     if (const char *effectiveName = region->getEffectiveName())
       name = juce::String::fromUTF8(effectiveName).trim();
     if (name.isEmpty())
-      name = "Region " + juce::String(index);
+      name = fallbackPrefix + juce::String(index);
 
-    // Two clips of the same take share a name; number the repeats so the list
-    // stays usable.
-    int duplicates = 0;
-    for (const auto &existing : entries)
-      if (existing.name == name || existing.name.startsWith(name + " ("))
-        ++duplicates;
-    if (duplicates > 0)
-      name << " (" << (duplicates + 1) << ")";
+    // Two clips of the same take share a name; number repeats uniquely so the
+    // list and spoken announcements never collide (e.g. "Lead (2)" + "Lead").
+    auto isNameUsed = [&entries](const juce::String &candidate) {
+      for (const auto &existing : entries)
+        if (existing.name == candidate)
+          return true;
+      return false;
+    };
+    juce::String uniqueName = name;
+    int suffix = 2;
+    while (isNameUsed(uniqueName))
+      uniqueName = name + " (" + juce::String(suffix++) + ")";
+    name = uniqueName;
 
     // The list selects a playback region, so it is keyed by the region
     // selector. Keying it by the modification would give every sibling of a
@@ -978,7 +984,79 @@ void PitchNetAudioProcessorEditor::refreshAraRegionList() {
     // of them would render as active.
     entries.push_back({pitchnetRegionSelector(*region), name});
   }
+  return entries;
+}
 
+void PitchNetAudioProcessorEditor::stepActiveTrackAraClip(int direction) {
+  if (mainView == nullptr)
+    return;
+
+  auto regions = collectAraPlaybackRegions();
+  const auto selector = audioProcessor.getActiveAraRegionSelector();
+  const auto key = audioProcessor.getActiveAraRegionKey();
+  const auto findCurrent = [&]() -> juce::ARAPlaybackRegion * {
+    if (selector.isNotEmpty())
+      for (auto *region : regions)
+        if (pitchnetRegionSelector(*region) == selector)
+          return region;
+    if (key.isNotEmpty())
+      for (auto *region : regions)
+        if (pitchnetRegionKey(*region) == key)
+          return region;
+    return nullptr;
+  };
+  auto *current = findCurrent();
+  juce::ARARegionSequence *sequence = current ? current->getRegionSequence() : nullptr;
+  if (sequence == nullptr)
+    if (auto *renderer = audioProcessor.getPlaybackRenderer())
+      for (auto *region : renderer->getPlaybackRegions<juce::ARAPlaybackRegion>())
+        if (region != nullptr && region->getRegionSequence() != nullptr) {
+          sequence = region->getRegionSequence();
+          break;
+        }
+  if (sequence == nullptr && !regions.empty())
+    sequence = regions.front()->getRegionSequence();
+
+  using Outcome = AccessibilityUI::AraClipStepResult::Outcome;
+  if (sequence == nullptr) {
+    mainView->announceAraClipSwitch({}, 0, 0, 0.0, Outcome::Empty);
+    return;
+  }
+
+  regions.erase(std::remove_if(regions.begin(), regions.end(), [sequence](auto *r) {
+                  return r->getRegionSequence() != sequence;
+                }), regions.end());
+  std::sort(regions.begin(), regions.end(), [](auto *a, auto *b) {
+    if (a->getStartInPlaybackTime() != b->getStartInPlaybackTime())
+      return a->getStartInPlaybackTime() < b->getStartInPlaybackTime();
+    if (a->getEndInPlaybackTime() != b->getEndInPlaybackTime())
+      return a->getEndInPlaybackTime() < b->getEndInPlaybackTime();
+    return pitchnetRegionSelector(*a) < pitchnetRegionSelector(*b);
+  });
+
+  const auto entries = makeAraRegionEntries(regions, "Clip ");
+  const int total = static_cast<int>(regions.size());
+  const auto it = std::find(regions.begin(), regions.end(), current);
+  const int index = it == regions.end() ? -1 : static_cast<int>(it - regions.begin());
+  const auto step = AccessibilityUI::computeAraClipStep(total, index, direction);
+  if (step.outcome == Outcome::Empty) {
+    mainView->announceAraClipSwitch({}, 0, 0, 0.0, step.outcome);
+    return;
+  }
+  const auto target = static_cast<size_t>(step.targetIndex);
+  const double start = regions[target]->getStartInPlaybackTime();
+  if (step.outcome == Outcome::Switched)
+    activateAraRegion(regions[target], true);
+  mainView->announceAraClipSwitch(entries[target].name, step.targetIndex + 1,
+                                  total, start, step.outcome);
+}
+
+void PitchNetAudioProcessorEditor::refreshAraRegionList() {
+  if (mainView == nullptr || getARAEditorView() == nullptr)
+    return;
+
+  const auto regions = collectAraPlaybackRegions();
+  const auto entries = makeAraRegionEntries(regions, "Region ");
   const auto activeSelector = audioProcessor.getActiveAraRegionSelector();
 
   audioProcessor.updateAraTrackAnalysisQueue(regions);
@@ -1611,6 +1689,7 @@ void PitchNetAudioProcessorEditor::setupNonARAMode() {
     audioProcessor.requestHostSeek(timeInSeconds);
   });
 
+  mainView->setOnStepAraClipRequested(nullptr);
   mainView->setOnRequestHostLoopRange(nullptr);
 
   setupHostTransportUiSync(true);

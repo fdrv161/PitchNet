@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../JuceHeader.h"
+#include "AraClipStep.h"
 #include "../../Models/Project.h"
 #include "../../Utils/TransformParams.h"
 
@@ -64,6 +65,13 @@ public:
 
     /** Speaks a message associated with the piano roll. */
     void announce(const juce::String& message, bool interrupt = true) const;
+
+    /** Applies a loop command and returns its localized status for announcement. */
+    juce::String editLoop(juce::CommandID commandID, bool hostManagedLoop = false);
+
+    juce::String announceAraClipSwitched(const juce::String& name, int index, int total,
+                                         double hostStartSeconds,
+                                         AraClipStepResult::Outcome outcome = AraClipStepResult::Outcome::Switched);
 
     /** Concise live status string read when NVDA queries current focus (NVDA+Tab). */
     juce::String getFocusSummaryString() const;
