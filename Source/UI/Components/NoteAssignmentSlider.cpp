@@ -160,9 +160,6 @@ void NoteAssignmentSlider::Proxy::adjust(float position, bool reset)
   {
     if (slider.onBracketChanged)
       slider.onBracketChanged(slider.getBracket());
-    if (ball)
-      if (auto *handler = slider.bracketProxy.getAccessibilityHandler())
-        handler->notifyAccessibilityEvent(juce::AccessibilityEvent::valueChanged);
   }
   if (ballChanged)
   {
@@ -172,8 +169,8 @@ void NoteAssignmentSlider::Proxy::adjust(float position, bool reset)
   }
   slider.repaint();
   const auto afterText = valueText();
-  // One speech channel per event: let UIA valueChanged speak normal updates
-  // and only announce explicitly when clamped at a limit without changing text.
+  // One speech channel per event: let UIA valueChanged speak normal updates,
+  // and announce explicitly when clamped or when a fine step stays within the same rounded %.
   if (afterText != beforeText)
   {
     if (auto *handler = getAccessibilityHandler())
@@ -183,6 +180,14 @@ void NoteAssignmentSlider::Proxy::adjust(float position, bool reset)
   {
     AccessibilityUI::ScreenReaderAnnouncer::announce(
         *this, afterText + " " + TR("a11y.limit"), true);
+  }
+  else if (ballChanged || slider.bracketPos != oldBracket)
+  {
+    const float p = ball ? slider.getBall() : slider.getBracket();
+    const auto fineText = (p <= 0.0f || next >= kAllFrom)
+                              ? afterText
+                              : juce::String(p * 100.0f, 1) + "%";
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, fineText, true);
   }
 }
 
