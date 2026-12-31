@@ -1,6 +1,9 @@
 #include "../Source/UI/Accessibility/AccessibleControlHelpers.h"
 #include "../Source/UI/Accessibility/MusicalSpeechFormatter.h"
 #include "../Source/UI/Accessibility/PianoRollAccessibilityController.h"
+#include "../Source/UI/Components/StyledMessageBox.h"
+#include "../Source/UI/Dialogs/FourierFilterDialog.h"
+#include "../Source/UI/Dialogs/QuantizePitchDialog.h"
 #include "../Source/UI/ParameterPanel.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/PitchUndoManager.h"
@@ -65,6 +68,124 @@ static void testLocalizationKeys()
   Localization::getInstance().setLanguage("en");
 }
 
+static void testAccessibleSpaceActivation()
+{
+  struct PopupCounter final : juce::ComboBox
+  {
+    void showPopup() override { ++calls; }
+    int calls = 0;
+  } combo;
+  juce::Component scope, outside;
+  juce::TextButton button("Apply");
+  juce::ToggleButton toggle("Snap");
+  juce::TextEditor editor;
+  int clicks = 0, toggles = 0;
+  button.onClick = [&] { ++clicks; };
+  toggle.onClick = [&] { ++toggles; };
+  juce::Component *controls[] = {&button, &toggle, &combo, &editor};
+  scope.setSize(180, 120);
+  int y = 0;
+  for (auto *control : controls)
+  {
+    scope.addAndMakeVisible(control);
+    control->setBounds(0, y, 180, 30);
+    y += 30;
+  }
+  scope.addToDesktop(0);
+  scope.setVisible(true);
+  scope.toFront(true);
+  using AccessibilityUI::handleAccessibleSpaceActivation;
+  const juce::KeyPress space(juce::KeyPress::spaceKey);
+  const bool active = AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive();
+  for (auto *control : controls)
+  {
+    control->grabKeyboardFocus();
+    CHECK(control->hasKeyboardFocus(false));
+    for (int modifier : {juce::ModifierKeys::ctrlModifier, juce::ModifierKeys::shiftModifier,
+                         juce::ModifierKeys::altModifier})
+      CHECK(!handleAccessibleSpaceActivation(juce::KeyPress(juce::KeyPress::spaceKey, modifier, 0), &scope));
+    CHECK(!handleAccessibleSpaceActivation(juce::KeyPress(juce::KeyPress::returnKey), &scope));
+    CHECK(!handleAccessibleSpaceActivation(space, &outside));
+    if (!active || control == &editor)
+      CHECK(!handleAccessibleSpaceActivation(space, &scope));
+  }
+  // Button::triggerClick posts a message rather than invoking onClick inline.
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+  CHECK(clicks == 0 && toggles == 0 && !toggle.getToggleState());
+  CHECK(combo.calls == 0);
+  if (active)
+  {
+    for (auto *control : controls)
+    {
+      if (control == &editor)
+        continue;
+      control->grabKeyboardFocus();
+      CHECK(handleAccessibleSpaceActivation(space, &scope));
+    }
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+    CHECK(clicks == 1 && toggles == 1 && toggle.getToggleState());
+    CHECK(combo.calls == 1);
+  }
+}
+
+static void testDialogFocusAndTitles()
+{
+  StyledMessageBox prompt("Export", "File exists");
+  auto handler = prompt.createAccessibilityHandler();
+  CHECK(handler != nullptr && handler->getRole() == juce::AccessibilityRole::dialogWindow);
+  CHECK(handler->getTitle() == "Export, File exists");
+  int closes = 0;
+  prompt.onClose = [&] { ++closes; };
+  CHECK(!prompt.keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
+  CHECK(closes == 0);
+  CHECK(prompt.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+  CHECK(closes == 1);
+
+  juce::Component host;
+  PianoRollComponent roll;
+  host.setSize(600, 500);
+  host.addAndMakeVisible(roll);
+  roll.setBounds(host.getLocalBounds());
+  host.addToDesktop(0);
+  host.setVisible(true);
+  host.toFront(true);
+  roll.grabKeyboardFocus();
+  CHECK(roll.hasKeyboardFocus(false));
+  {
+    FourierFilterDialog dialog({}, 86.0f, {});
+    host.addAndMakeVisible(dialog);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+    CHECK(dialog.getTitle() == TR("fourier.title"));
+    CHECK(dialog.hasKeyboardFocus(true));
+    int sliders = 0;
+    for (auto *child : dialog.getChildren())
+      if (auto *slider = dynamic_cast<juce::Slider *>(child))
+      {
+        ++sliders;
+        CHECK(!slider->getMouseClickGrabsKeyboardFocus());
+        CHECK(slider->getWantsKeyboardFocus());
+        CHECK(slider->getTitle() == TR("fourier.lowpass") || slider->getTitle() == TR("fourier.highpass"));
+      }
+    CHECK(sliders == 2);
+    CHECK(!dialog.keyPressed(juce::KeyPress(juce::KeyPress::F4Key, juce::ModifierKeys::altModifier, 0)));
+    CHECK(dialog.keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+  }
+  CHECK(roll.hasKeyboardFocus(false));
+
+  int cancellations = 0;
+  QuantizePitchDialog::showPopup(&host, {}, {0.f, 100.f}, 50.f, {0.f, 100.f}, 50.f, false,
+                                 {}, [&](bool accepted) { CHECK(!accepted); ++cancellations; }, {});
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+  auto *popup = host.getChildComponent(1);
+  CHECK(popup != nullptr && popup->getTitle() == TR("tooltip.quantize_macro"));
+  CHECK(popup->hasKeyboardFocus(true));
+  CHECK(!popup->keyPressed(juce::KeyPress(juce::KeyPress::tabKey)));
+  CHECK(popup->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+  CHECK(cancellations == 1 && !QuantizePitchDialog::isPopupOpen());
+  CHECK(roll.hasKeyboardFocus(false));
+}
+
 static void testStage1UiAccessibilityPolish()
 {
   ParameterPanel panel;
@@ -91,6 +212,14 @@ static void testStage1UiAccessibilityPolish()
   juce::Slider *sliders[] = {reference, &macroSlider, &styledSlider};
   for (auto *slider : sliders)
   {
+    CHECK(!slider->getMouseClickGrabsKeyboardFocus());
+    if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    {
+      const auto before = slider->getValue();
+      CHECK(!slider->keyPressed(juce::KeyPress(juce::KeyPress::homeKey)));
+      CHECK(!slider->keyPressed(juce::KeyPress(juce::KeyPress::endKey)));
+      CHECK(slider->getValue() == before);
+    }
     juce::Label *label = nullptr;
     for (auto *child : slider->getChildren())
       if ((label = dynamic_cast<juce::Label *>(child)) != nullptr)
@@ -118,10 +247,18 @@ static void testStage1UiAccessibilityPolish()
   brightness->setValue(120.0, juce::dontSendNotification);
   if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
   {
-    brightness->keyPressed(juce::KeyPress(juce::KeyPress::homeKey));
+    CHECK(!brightness->keyPressed(juce::KeyPress(juce::KeyPress::homeKey)));
+    CHECK(!brightness->keyPressed(juce::KeyPress(juce::KeyPress::endKey)));
+    CHECK(!brightness->keyPressed(juce::KeyPress(juce::KeyPress::spaceKey)));
     CHECK(brightness->getValue() == 120.0);
   }
+  panel.addToDesktop(0);
+  auto *handler = brightness->getAccessibilityHandler();
+  CHECK(handler != nullptr && handler->getTitle() == TR("panel.ui") + ": " + TR("param.brightness"));
+  auto *value = handler->getValueInterface();
+  CHECK(value != nullptr && value->getCurrentValueAsString() == "120 %");
   CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(*brightness, juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(value->getCurrentValueAsString() == "121 %");
   CHECK(brightness->getValue() == 121.0);
   CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(*brightness, juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(brightness->getValue() == 122.0);
@@ -376,14 +513,14 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(handler->getTitle().isNotEmpty());
 
   // Ctrl+Home / Ctrl+End jump to first/last note
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[2].isSelected());
   const int previewsAtEnd = previewCount;
   // Repeating Right arrow on the last note stays silent (does not re-audition)
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(previewCount == previewsAtEnd);
 
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
 
   // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
@@ -417,6 +554,8 @@ int main()
   juce::ScopedJuceInitialiser_GUI gui;
   testMusicalSpeechFormatter();
   testLocalizationKeys();
+  testAccessibleSpaceActivation();
+  testDialogFocusAndTitles();
   testStage1UiAccessibilityPolish();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
