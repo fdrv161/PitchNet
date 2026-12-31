@@ -7,6 +7,7 @@
 #include "../Source/UI/NavigationShortcutsOverlay.h"
 #include "../Source/UI/PianoRollWorkspaceView.h"
 #include "../Source/UI/ParameterPanel.h"
+#include "../Source/UI/MainComponent.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/ChordBoundariesAction.h"
 #include "../Source/UI/Components/NoteAssignmentSlider.h"
@@ -419,6 +420,106 @@ static juce::MouseEvent makeMouseEvent(PianoRollComponent& roll, juce::Point<flo
           juce::Time::getCurrentTime(), 1, true};
 }
 
+static PianoRollComponent* findPianoRoll(juce::Component& parent)
+{
+  if (auto* roll = dynamic_cast<PianoRollComponent*>(&parent))
+    return roll;
+  for (auto* child : parent.getChildren())
+    if (auto* roll = findPianoRoll(*child))
+      return roll;
+  return nullptr;
+}
+
+static void testCommandAvailability()
+{
+  struct TestEditor : MainComponent
+  {
+    TestEditor() : MainComponent(false) {}
+    Project* getProject() const override { return current; }
+    Project* current = nullptr;
+  };
+  Project project;
+  PitchUndoManager history;
+  readerActive = true;
+  TestEditor editor;
+  CHECK(editor.getProject() == nullptr);
+  for (auto id : {CommandIDs::a11yRestoreMenu, CommandIDs::a11yPreviewNote,
+                  CommandIDs::a11yPlayheadToNote, CommandIDs::a11yNoteAtPlayhead,
+                  CommandIDs::a11ySnapPitch, CommandIDs::a11yCorrectPitchMacro,
+                  CommandIDs::a11ySplitNote, CommandIDs::a11yMergeNotes,
+                  CommandIDs::a11yResetProperty, CommandIDs::a11yResetAllEdits,
+                  CommandIDs::a11yNudgePitchUpChromatic, CommandIDs::a11yNudgePitchDownChromatic,
+                  CommandIDs::a11yNextOutOfTuneNote, CommandIDs::a11yPrevOutOfTuneNote,
+                  CommandIDs::a11yCompareReference, CommandIDs::a11yNextChordGroup,
+                  CommandIDs::a11yPrevChordGroup})
+  {
+    readerActive = true;
+    juce::ApplicationCommandInfo active(id);
+    editor.getCommandInfo(id, active);
+    CHECK((active.flags & juce::ApplicationCommandInfo::isDisabled) == 0);
+    CHECK(editor.perform(juce::ApplicationCommandTarget::InvocationInfo(id)));
+    readerActive = false;
+    juce::ApplicationCommandInfo inactive(id);
+    editor.getCommandInfo(id, inactive);
+    CHECK((inactive.flags & juce::ApplicationCommandInfo::isDisabled) != 0);
+    CHECK(!editor.perform(juce::ApplicationCommandTarget::InvocationInfo(id)));
+  }
+
+  auto* roll = findPianoRoll(editor);
+  CHECK(roll && roll->getAccessibilityController());
+  editor.current = &project;
+  editor.bindUndoManager(&history);
+  Project snapshot;
+  auto& audio = snapshot.getAudioData();
+  audio.sampleRate = SAMPLE_RATE;
+  audio.f0.assign(80, 440.0f);
+  audio.baseF0 = audio.f0;
+  audio.melSpectrogram.resize(audio.f0.size());
+  audio.basePitch.assign(80, 69.0f);
+  audio.deltaPitch.assign(80, 0.0f);
+  snapshot.addNote(Note(5, 65, 69.0f));
+  CHECK(editor.restoreProjectSnapshot(snapshot));
+  const auto json = editor.serializeProjectJson();
+  auto* controller = roll->getAccessibilityController();
+  roll->onPitchPreviewRenderRequested = [] {};
+  roll->onPitchEditFinished = [] {};
+  roll->onNoteDragAudition = {};
+  const juce::KeyPress up(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
+  const juce::ApplicationCommandTarget::InvocationInfo undo(CommandIDs::undo);
+  project.getNotes()[0].setSelected(true);
+  CHECK(controller->handleKeyPress(up));
+  CHECK(!history.canUndo() && roll->canUndoIncludingPending());
+  juce::ApplicationCommandInfo info(CommandIDs::undo);
+  editor.getCommandInfo(CommandIDs::undo, info);
+  CHECK((info.flags & juce::ApplicationCommandInfo::isDisabled) == 0);
+  CHECK(editor.perform(undo));
+  CHECK(project.getNotes()[0].getMidiNote() == 69.0f && !history.canUndo());
+
+  CHECK(controller->handleKeyPress(up));
+  roll->setEditMode(EditMode::Timing);
+  roll->setSize(800, 400);
+  roll->setPixelsPerSecond(300.0f);
+  roll->setScrollX(0.0);
+  const float x = PianoRollComponent::pianoKeysWidth + framesToSeconds(65) * roll->getPixelsPerSecond();
+  roll->mouseDown(makeMouseEvent(*roll, {x, 150.0f}));
+  CHECK(roll->isTimingDragActive() && history.canUndo());
+  CHECK(editor.perform(undo) && history.canUndo());
+  CHECK(editor.restoreProjectSnapshot(snapshot));
+  CHECK(!roll->isTimingDragActive());
+
+  for (bool fromJson : {false, true})
+  {
+    roll->setEditMode(EditMode::PitchDrawing);
+    project.getNotes()[0].setSelected(true);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(controller->handleKeyPress(up));
+    CHECK(roll->hasUnappliedDrawing());
+    CHECK(fromJson ? editor.restoreProjectJson(json) : editor.restoreProjectSnapshot(snapshot));
+    CHECK(!roll->hasUnappliedDrawing() && !roll->getPitchDrawingHandler()->isPreviewPending());
+    CHECK(project.getNotes().size() == 1 && project.getNotes()[0].getMidiNote() == 69.0f);
+  }
+}
+
 static void testMouseDownFlushAndPolySelectionGuard()
 {
   // 1. Vocal mode: mouseDown within coalesce window flushes pending keyboard edit
@@ -443,8 +544,19 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(controller != nullptr);
 
     project.getNotes()[0].setSelected(true);
-    CHECK(controller->handleKeyPress(
-        juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0)));
+    int starts = 0;
+    controller->onPendingCommitStarted = [&] { ++starts; };
+    CHECK(!roll.canUndoIncludingPending());
+    const juce::KeyPress nudge(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
+    CHECK(controller->handleKeyPress(nudge));
+    CHECK(starts == 1 && controller->hasPendingCommit());
+    CHECK(roll.canUndoIncludingPending() && !history.canUndo());
+    roll.flushPendingAccessibilityCommit();
+    CHECK(!controller->hasPendingCommit() && history.canUndo());
+    history.undo();
+    CHECK(!roll.canUndoIncludingPending() && project.getNotes()[0].getMidiNote() == 60.0f);
+    pitchEditFinishedCount = 0;
+    CHECK(controller->handleKeyPress(nudge));
     CHECK(std::abs(project.getNotes()[0].getMidiNote() - 61.0f) < 1.0e-4f);
     CHECK(!history.canUndo());
     CHECK(pitchEditFinishedCount == 0);
@@ -456,6 +568,18 @@ static void testMouseDownFlushAndPolySelectionGuard()
 
     history.undo();
     CHECK(std::abs(project.getNotes()[0].getMidiNote() - 60.0f) < 1.0e-4f);
+
+    roll.setEditMode(EditMode::Timing);
+    project.getNotes()[0].setSelected(true);
+    roll.setCursorTime(framesToSeconds(15));
+    const float x = PianoRollComponent::pianoKeysWidth + framesToSeconds(25) * roll.getPixelsPerSecond();
+    roll.mouseDown(makeMouseEvent(roll, {x, 150.0f}));
+    CHECK(roll.isTimingDragActive());
+    CHECK(controller->executeCommand(CommandIDs::a11ySplitNote));
+    CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
+    CHECK(project.getNotes().size() == 1 && !history.canUndo());
+    roll.setProject(nullptr);
+    CHECK(!roll.isTimingDragActive());
   }
 
   // 2. Polyphonic mode: selection guard & mouseDown flush
@@ -503,6 +627,10 @@ static void testMouseDownFlushAndPolySelectionGuard()
     CHECK(controller->executeCommand(CommandIDs::a11ySplitAtReference));
     auto& layer = roll.getPolyphonicLayer();
 
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
+    layer.select(1, false);
+    CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::shiftModifier, 0)));
+    CHECK(layer.getSelection().size() == 2);
     const auto first = layer.getNoteInfo(0);
     const auto second = layer.getNoteInfo(1);
     CHECK(first && second);
@@ -848,7 +976,7 @@ static void testPitchDrawingAccessibility()
   controller->flushPendingCommit();
   CHECK(!handler->isPreviewPending() && renders == beforeMoves + 1);
   for (auto command : {CommandIDs::a11ySplitNote, CommandIDs::a11yMergeNotes,
-                       CommandIDs::a11yResetAllEdits, CommandIDs::a11ySnapPitch,
+                       CommandIDs::a11ySplitAtReference, CommandIDs::a11yResetAllEdits, CommandIDs::a11ySnapPitch,
                        CommandIDs::a11yCorrectPitchMacro, CommandIDs::a11yNudgePitchUpChromatic,
                        CommandIDs::a11yNudgePitchDownChromatic, CommandIDs::a11yRestoreMenu})
   {
@@ -1012,6 +1140,11 @@ static void testChordLaneAccessibility()
   press(juce::KeyPress::homeKey, ctrl);
   expectSpeech(chordSpeech(item, "00:00.000"));
 
+  controller->onQueryHostCursorSeconds = [] { return 100.0; };
+  command(CommandIDs::a11ySplitNote);
+  expectSpeech(TR("a11y.cursor_outside_clip"));
+  CHECK(project.getChordBoundaries() == original);
+  controller->onQueryHostCursorSeconds = {};
   roll.setCursorTime(0.10);
   command(CommandIDs::a11ySplitNote);
   CHECK(project.getChordBoundaries() == (std::vector<double>{0.0, 0.10, 0.30, 0.38, 0.80}));
@@ -1225,6 +1358,12 @@ static void testPolyphonicAssignmentAccessibility()
   CHECK(layer.getNoteInfo(0) && std::abs(layer.getNoteInfo(0)->midi - 69.0f) < 0.01f);
   CHECK(controller->handleKeyPress(down) && changes == 6);
   CHECK(layer.getNoteInfo(0) && std::abs(layer.getNoteInfo(0)->midi - 57.0f) < 0.01f);
+  juce::String refusal;
+  controller->onAnnouncement = [&](const juce::String& text) { refusal = text; };
+  controller->onQueryHostCursorSeconds = [] { return 100.0; };
+  CHECK(controller->executeCommand(CommandIDs::a11ySplitNote) && changes == 6);
+  CHECK(refusal == TR("a11y.cursor_outside_clip"));
+  controller->onQueryHostCursorSeconds = {};
   CHECK(controller->executeCommand(CommandIDs::a11ySplitNote) && changes == 7);
   CHECK(layer.getOrderedNotesForNavigation().size() == 2);
   CHECK(controller->executeCommand(CommandIDs::a11yMergeNotes) && changes == 8);
@@ -1237,7 +1376,13 @@ static void testPolyphonicAssignmentAccessibility()
   heard = -1;
   CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && heard == 1);
   CHECK(controller->handleKeyPress(K(K::returnKey)) && changes == 9 && layer.getSelection().count(1));
-  CHECK(controller->handleKeyPress(K(K::returnKey)) && changes == 10 && layer.getSelection().empty());
+  layer.select(0, false);
+  CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && heard == 0);
+  CHECK(controller->handleKeyPress(K(K::returnKey)) && changes == 10);
+  CHECK(layer.getNoteInfo(0)->isCandidate && !layer.getNoteInfo(1)->isCandidate);
+  CHECK(controller->handleKeyPress(K(K::returnKey)) && layer.getSelection().count(0));
+  layer.select(1, false);
+  CHECK(controller->handleKeyPress(K(K::returnKey)) && layer.getSelection().empty());
   // Chord navigation stays blocked while in Note Assignment Mode, and K/Shift+K stay silent outside it.
   roll.setChordTrackEnabled(true);
   CHECK(controller->executeCommand(CommandIDs::a11yToggleChordMode));
@@ -1289,6 +1434,13 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(controller->handleKeyPress(
       juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
+
+  project.deselectAllNotes();
+  project.getNotes()[1].setSelected(true);
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0)));
+  CHECK(!project.getNotes()[0].isSelected());
+  CHECK(project.getNotes()[1].isSelected() && project.getNotes()[2].isSelected());
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
 
   // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
   CHECK(controller->executeCommand(CommandIDs::a11yNextOutOfTuneNote));
@@ -1926,8 +2078,7 @@ static void testAraClipStepping()
     CHECK(!project.getNotes()[0].isSelected());
   }
   CHECK(selectionClears == 2);
-  CHECK(controller.announceAraClipSwitched("Lead", 1, 1, 2.0, Outcome::Single)
-            .contains("Lead, 1 of 1, starts at Bar 2 Beat 1"));
+  CHECK(controller.announceAraClipSwitched("Lead", 1, 1, 2.0, Outcome::Single) == "Only clip: Lead");
   CHECK(controller.announceAraClipSwitched("Lead", 1, 4, 2.0, Outcome::AtFirst) ==
         "First clip, Lead, 1 of 4");
   CHECK(controller.announceAraClipSwitched("Lead", 4, 4, 2.0, Outcome::AtLast) ==
@@ -1969,8 +2120,12 @@ static void testLoopBoundaryCommands()
     CHECK(std::abs(project.getLoopRange().startSeconds - start) < 1.0e-6);
     CHECK(std::abs(project.getLoopRange().endSeconds - end) < 1.0e-6);
   };
+  juce::String speech;
+  controller.onAnnouncement = [&](const juce::String& text) { speech = text; };
   check(CommandIDs::a11ySetLoopStart, 1, 1, 4, true, 1);
+  CHECK(speech == "Loop start, 00:01.000");
   check(CommandIDs::a11ySetLoopEnd, 2, 1, 2, true, 2);
+  CHECK(speech == "Loop end, 00:02.000");
   check(CommandIDs::a11ySetLoopStart, 0.5, 0.5, 2, true, 3);
   check(CommandIDs::a11ySetLoopStart, 3, 3, 4, true, 4);
   check(CommandIDs::a11ySetLoopEnd, 1, 0, 1, true, 5);
@@ -2074,6 +2229,7 @@ int main()
   testReferenceVocalFragments();
   testSplitSelectionTarget();
   testRightBracketStepsPlayhead();
+  testCommandAvailability();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;
 }

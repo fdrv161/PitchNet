@@ -391,6 +391,8 @@ PianoRollComponent::PianoRollComponent()
           onPitchEditFinished(); // renders the take (resynthesizeIncremental)
       };
   polyphonicLayer->onSelectionChanged = [this]() {
+    if (accessibilityController)
+      accessibilityController->focusedAssignmentKey_ = -1;
     if (onPolyphonicSelectionChanged)
       onPolyphonicSelectionChanged();
   };
@@ -3498,12 +3500,29 @@ void PianoRollComponent::scrollBarMoved(juce::ScrollBar *scrollBar,
   repaint();
 }
 
-void PianoRollComponent::setProject(Project *proj)
+bool PianoRollComponent::isTimingDragActive() const
 {
-  if (accessibilityController)
-    accessibilityController->flushPendingCommit();
+  return timingHandler_ && timingHandler_->isActive();
+}
+
+bool PianoRollComponent::canUndoIncludingPending() const
+{
+  return undoManager && (undoManager->canUndo() ||
+                         (accessibilityController && accessibilityController->hasPendingCommit()));
+}
+
+void PianoRollComponent::prepareForProjectReplacement()
+{
+  flushPendingAccessibilityCommit();
   if (pitchDrawingHandler_)
     pitchDrawingHandler_->cancel();
+  if (timingHandler_)
+    timingHandler_->cancel();
+}
+
+void PianoRollComponent::setProject(Project *proj)
+{
+  prepareForProjectReplacement();
   liveTimelineEndSeconds = 0.0;
   liveRecordingSampleRate = 0.0;
   project = proj;
@@ -5092,12 +5111,16 @@ void PianoRollComponent::setHoveredNote(Note *note)
 
 bool PianoRollComponent::splitNote(Note &note, int frame)
 {
+  if (isTimingDragActive())
+    return false;
   cancelPitchDrawingPreview();
   return noteSplitter->splitNoteAtFrame(&note, frame);
 }
 
 bool PianoRollComponent::mergeNotes(Note &first, Note &second)
 {
+  if (isTimingDragActive())
+    return false;
   cancelPitchDrawingPreview();
   return noteSplitter->mergeNotes(&first, &second);
 }
@@ -5110,6 +5133,8 @@ void PianoRollComponent::levelsChanged()
 
 void PianoRollComponent::noteListChanged()
 {
+  if (accessibilityController)
+    accessibilityController->focusedAssignmentKey_ = -1;
   // Notes were added or removed, so the others moved in memory: the pointers
   // kept between mouse events are stale and must not be read, only replaced.
   hoveredNote = project != nullptr && hoveredNoteId != 0

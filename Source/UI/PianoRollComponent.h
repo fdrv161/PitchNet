@@ -106,6 +106,9 @@ public:
     return accessibilityController.get();
   }
   void flushPendingAccessibilityCommit();
+  void prepareForProjectReplacement();
+  bool isTimingDragActive() const;
+  bool canUndoIncludingPending() const;
 
   void requestCanvasKeyboardFocus();
 

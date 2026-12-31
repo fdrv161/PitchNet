@@ -13,7 +13,7 @@
 #include <vector>
 
 class PianoRollComponent;
-namespace polyphonic { struct ChordSpan; }
+namespace polyphonic { struct ChordSpan; struct Analysis; }
 
 namespace AccessibilityUI
 {
@@ -62,6 +62,8 @@ public:
 
     /** Flushes any in-progress coalesced nudge edit (call before undo/redo/project change). */
     void flushPendingCommit();
+    bool hasPendingCommit() const { return pendingKind_ != PendingKind::None && pendingKind_ != PendingKind::PitchDrawingPreview; }
+    std::function<void()> onPendingCommitStarted;
     bool cancelPitchDrawingIfActive();
 
     /** Called when PianoRollComponent binds a new Project*. */
@@ -214,6 +216,10 @@ private:
     int polyAnchorOrderIndex_ = -1;
     int polyFocusOrderIndex_ = -1;
     int focusedAssignmentKey_ = -1;
+    std::weak_ptr<const polyphonic::Analysis> focusedAssignmentAnalysis_;
+    int currentAssignmentKey() const;
+    void rememberAssignmentKey(int key);
+    void scheduleCommit();
     bool editAssignment(int direction);
     bool focusAssignmentItem(int key);
     int focusedBreathKey_ = -1;
