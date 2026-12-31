@@ -290,6 +290,8 @@ public:
       exitModalState(0);
       return true;
     }
+    if (AccessibilityUI::handleAccessibleSpaceActivation(key, this))
+      return true;
     if (key.getKeyCode() == juce::KeyPress::tabKey)
       return false;
     const auto mods = key.getModifiers();
@@ -1702,6 +1704,16 @@ MainComponent::MainComponent(bool enableAudioDevice)
   // Add command manager key mappings as a KeyListener
   // This enables automatic keyboard shortcut dispatch
   addKeyListener(commandManager->getKeyMappings());
+  // With a screen reader active, let unmodified Space activate focused buttons, toggles,
+  // and combo boxes (standard Windows/UIA behaviour) instead of leaking to Play/Pause.
+  // Registered after key mappings so it runs first (newest-first) while leaving Space
+  // untouched on the piano roll, sliders, text editors, and the shortcut capture overlay.
+  accessibleSpaceKeyListener.onKeyPressed = [this](const juce::KeyPress &key) {
+    if (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible())
+      return false;
+    return AccessibilityUI::handleAccessibleSpaceActivation(key);
+  };
+  addKeyListener(&accessibleSpaceKeyListener);
 #if !JUCE_MAC
   if (!isPluginMode())
   {
@@ -2027,6 +2039,7 @@ MainComponent::~MainComponent()
 #if !JUCE_MAC
   removeKeyListener(&altMenuKeyListener);
 #endif
+  removeKeyListener(&accessibleSpaceKeyListener);
   removeKeyListener(commandManager->getKeyMappings());
   stopTimer();
 

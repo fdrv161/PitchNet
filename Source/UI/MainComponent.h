@@ -659,6 +659,15 @@ private:
   AltMenuKeyListener altMenuKeyListener;
   juce::Component::SafePointer<juce::Component> preMenuFocusComponent;
 #endif
+  struct AccessibleSpaceKeyListener final : public juce::KeyListener
+  {
+    std::function<bool(const juce::KeyPress &)> onKeyPressed;
+    bool keyPressed(const juce::KeyPress &key, juce::Component *) override
+    {
+      return onKeyPressed ? onKeyPressed(key) : false;
+    }
+  };
+  AccessibleSpaceKeyListener accessibleSpaceKeyListener;
   ToolbarComponent toolbar;
   WorkspaceComponent workspace;
   PianoRollComponent pianoRoll;

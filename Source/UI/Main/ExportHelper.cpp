@@ -1,4 +1,5 @@
 #include "ExportHelper.h"
+#include "../Accessibility/AccessibleControlHelpers.h"
 #include "../../Utils/AudioResampler.h"
 #include "../../Utils/Localization.h"
 #include "../Accessibility/ScreenReaderAnnouncer.h"
@@ -256,6 +257,8 @@ public:
       finishWith(getSettings());
       return true;
     }
+    if (AccessibilityUI::handleAccessibleSpaceActivation(key, this))
+      return true;
     return false;
   }
 

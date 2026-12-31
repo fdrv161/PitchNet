@@ -98,6 +98,8 @@ public:
       finish(true);
       return true;
     }
+    if (AccessibilityUI::handleAccessibleSpaceActivation(key, this))
+      return true;
     if (key.getKeyCode() == juce::KeyPress::tabKey)
       return false;
     const auto mods = key.getModifiers();
