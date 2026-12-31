@@ -213,6 +213,7 @@
   "shortcuts.tab_mouse": "Mouse",
   "shortcuts.tab_keyboard": "Keyboard",
   "shortcuts.reset_all": "Reset to Default",
+  "a11y.shortcut_capture_hint": "Press a key to bind, or Tab to cancel",
   "shortcuts.press_key": "Press a key… (click to cancel)",
   "shortcuts.no_key": "None",
   "shortcuts.clear_key": "Remove the key",

@@ -144,6 +144,7 @@ public:
     return true;
   }
 
+  bool isCapturing() const { return capturing; }
   void focusLost(FocusChangeType) override { stopCapture(); }
 
   void paintButton(juce::Graphics &g, bool highlighted, bool down) override
@@ -186,7 +187,7 @@ protected:
     capturing = true;
     grabKeyboardFocus();
     repaint();
-    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("shortcuts.press_key"));
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, TR("a11y.shortcut_capture_hint"));
   }
 
 private:
@@ -1184,6 +1185,13 @@ void NavigationShortcutsOverlay::mouseDown(const juce::MouseEvent &e)
 
 bool NavigationShortcutsOverlay::keyPressed(const juce::KeyPress &key)
 {
+  // Space is itself a valid binding; a synthetic click would cancel capture.
+  if (key.isKeyCode(juce::KeyPress::spaceKey))
+    if (auto *button = dynamic_cast<KeyShortcutsEditor::KeyButton *>(getCurrentlyFocusedComponent());
+        button != nullptr && isParentOf(button) && button->isCapturing())
+      return button->keyPressed(key);
+  if (AccessibilityUI::handleAccessibleSpaceActivation(key, this))
+    return true;
   if (key == juce::KeyPress::escapeKey)
   {
     if (onClose)

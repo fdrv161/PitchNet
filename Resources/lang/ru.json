@@ -204,6 +204,7 @@
   "shortcuts.tab_mouse": "Мышь",
   "shortcuts.tab_keyboard": "Клавиатура",
   "shortcuts.reset_all": "Сбросить всё",
+  "a11y.shortcut_capture_hint": "Нажмите клавишу для назначения или Tab для отмены",
   "shortcuts.press_key": "Нажмите клавишу… (щелчок — отмена)",
   "shortcuts.no_key": "Нет",
   "shortcuts.clear_key": "Убрать клавишу",

@@ -123,7 +123,6 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   };
   blobHeightSlider.setValue(pianoRoll.getBlobHeightScale(),
                             juce::dontSendNotification);
-  blobHeightSlider.setTooltip(TR("tooltip.blob_height"));
   blobHeightSlider.onValueChange = [this]()
   {
     pianoRoll.setBlobHeightScale(static_cast<float>(blobHeightSlider.getValue()));
@@ -131,7 +130,6 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
 
   autoZoomButton.setImage(juce::ImageFileFormat::loadFrom(
       BinaryData::autozoom_png, static_cast<size_t>(BinaryData::autozoom_pngSize)));
-  autoZoomButton.setTooltip(TR("tooltip.vertical_auto_zoom"));
   autoZoomButton.onClick = [this]()
   {
     if (onAutoZoomRequested)
@@ -154,11 +152,6 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   zoomXBackground.setAccessible(false);
   zoomYBackground.setAccessible(false);
   blobHeightBackground.setAccessible(false);
-  zoomXSlider.setTitle(TR("a11y.horizontal_zoom"));
-  zoomYSlider.setTitle(TR("a11y.vertical_pitch_zoom"));
-  blobHeightSlider.setTitle(TR("tooltip.blob_height"));
-  autoZoomButton.setTitle(TR("tooltip.vertical_auto_zoom"));
-  overviewToggleButton.setTitle(TR("a11y.overview"));
 
   addAndMakeVisible(pianoCard);
   addAndMakeVisible(overviewCard);
@@ -172,8 +165,7 @@ PianoRollWorkspaceView::PianoRollWorkspaceView(PianoRollComponent &piano)
   addAndMakeVisible(blobHeightSlider);
   addChildComponent(aiButton);
   addChildComponent(aiPanel);
-  aiButton.setTitle(TR("ai.button_tooltip"));
-  aiButton.setTooltip(TR("ai.button_tooltip"));
+  refreshLocalisedText();
   aiButton.onClick = [this]
   {
     const bool moveFocus = aiButton.hasKeyboardFocus(false) || aiPanel.hasKeyboardFocus(true) ||
@@ -746,6 +738,11 @@ void PianoRollWorkspaceView::timerCallback()
 
 void PianoRollWorkspaceView::refreshLocalisedText()
 {
+  zoomXSlider.setTitle(TR("a11y.horizontal_zoom"));
+  zoomYSlider.setTitle(TR("a11y.vertical_pitch_zoom"));
+  blobHeightSlider.setTitle(TR("tooltip.blob_height"));
+  autoZoomButton.setTitle(TR("tooltip.vertical_auto_zoom"));
+  overviewToggleButton.setTitle(TR("a11y.overview"));
   autoZoomButton.setTooltip(TR("tooltip.vertical_auto_zoom"));
   blobHeightSlider.setTooltip(TR("tooltip.blob_height"));
   aiButton.setTitle(TR("ai.button_tooltip"));

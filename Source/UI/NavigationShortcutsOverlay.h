@@ -43,6 +43,7 @@ public:
   std::function<void(const juce::String &)> onNote;
 
 private:
+  friend class NavigationShortcutsOverlay;
   class KeyButton;
   class CategoryGroup;
 

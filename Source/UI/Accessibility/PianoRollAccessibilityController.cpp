@@ -633,14 +633,14 @@ void PianoRollAccessibilityController::ensureNoteVisibleInViewport(double startS
     }
 }
 
-juce::String PianoRollAccessibilityController::formatProjectSeconds(double projectSeconds) const
+juce::String PianoRollAccessibilityController::formatProjectSeconds(double projectSeconds, bool forceBeats) const
 {
     const double timelineSec = owner_.projectToTimeline(projectSeconds);
     const double beatGridSec = owner_.coordMapper != nullptr
                                    ? owner_.coordMapper->projectToBeatGrid(projectSeconds)
                                    : timelineSec;
     return MusicalSpeechFormatter::formatTimelinePosition(
-        owner_.timelineDisplayMode,
+        forceBeats ? TimelineDisplayMode::Beats : owner_.timelineDisplayMode,
         timelineSec,
         beatGridSec,
         owner_.timelineTempoBpm,
@@ -1056,6 +1056,8 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             return true;
 
         case CommandIDs::a11ySpeakInspector:
+            if (breathNavigationMode_ && !owner_.isPolyphonicActive())
+                return previewOrInspectBreath(false);
             speakFullNoteInspector();
             return true;
 
@@ -1065,6 +1067,8 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
 
         case CommandIDs::a11yPreviewNote:
             flushPendingCommit();
+            if (breathNavigationMode_ && !owner_.isPolyphonicActive())
+                return previewOrInspectBreath(true);
             return auditionSelectedNote();
 
         case CommandIDs::a11yToggleAutoPreview:
@@ -2099,6 +2103,36 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
     announce(TR(toLast ? "a11y.last_note" : "a11y.first_note")
                  .replace("{info}",
                           MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz)));
+    return true;
+}
+
+bool PianoRollAccessibilityController::previewOrInspectBreath(bool preview)
+{
+    const auto* proj = owner_.getProject();
+    if (proj == nullptr)
+        return false;
+
+    const auto breaths = collectDrawnBreathNotes(*proj);
+    const auto* breath = breathnotes::find(breaths, focusedBreathKey_);
+    if (breath == nullptr)
+    {
+        announce(TR("a11y.no_breath_selected"));
+        return true;
+    }
+    if (preview)
+    {
+        playSingleNoteAutoPreview(breath->firstFrame(), breath->lastFrame());
+        return true;
+    }
+
+    const int ms = juce::roundToInt(framesToSeconds(breath->right - breath->left) * 1000.0f);
+    announce(TR("a11y.breath_of")
+                 .replace("{index}", juce::String(static_cast<int>(breath - breaths.data()) + 1))
+                 .replace("{total}", juce::String(breaths.size()))
+                 .replace("{gain}", MusicalSpeechFormatter::formatDecibels(
+                                        breathnotes::gainDb(proj->getAudioData(), *breath)))
+                 .replace("{time}", formatProjectSeconds(framesToSeconds(breath->left), true)) +
+             ", " + TR("a11y.inspector_duration").replace("{duration}", juce::String(ms) + " ms"));
     return true;
 }
 

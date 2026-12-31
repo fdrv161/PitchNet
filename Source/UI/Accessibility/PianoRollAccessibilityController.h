@@ -141,6 +141,7 @@ private:
     bool splitOrMergeFocusedChord(bool merge);
     bool adjustFocusedChordBoundary(bool editStart, int direction);
     bool navigateBreaths(int direction);
+    bool previewOrInspectBreath(bool preview);
 
     // Property selection & adjustment
     std::vector<PropertyMode> availableProperties() const;
@@ -187,7 +188,7 @@ private:
     void ensureNoteVisibleInViewport(double startSeconds, double endSeconds, float midi);
     juce::String propertyName(PropertyMode mode) const;
     juce::String currentPropertyValueString(PropertyMode mode) const;
-    juce::String formatProjectSeconds(double projectSeconds) const;
+    juce::String formatProjectSeconds(double projectSeconds, bool forceBeats = false) const;
     juce::String buildReferenceSummary(double noteStartSec, double noteEndSec,
                                        float noteMidi, int refHz, bool brief) const;
     juce::String buildReferenceEdgeHint(double noteStartSec, double noteEndSec,

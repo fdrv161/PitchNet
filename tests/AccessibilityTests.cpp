@@ -3,6 +3,9 @@
 #include "../Source/UI/Accessibility/AraClipStep.h"
 #include "../Source/UI/Accessibility/MusicalSpeechFormatter.h"
 #include "../Source/UI/Accessibility/PianoRollAccessibilityController.h"
+#include "../Source/Audio/BreathNotes.h"
+#include "../Source/UI/NavigationShortcutsOverlay.h"
+#include "../Source/UI/PianoRollWorkspaceView.h"
 #include "../Source/UI/ParameterPanel.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/ChordBoundariesAction.h"
@@ -17,6 +20,21 @@
 
 using AccessibilityUI::MusicalSpeechFormatter;
 using AccessibilityUI::PianoRollAccessibilityController;
+
+// Substitute the platform announcer in this test executable only.
+static bool readerActive = false;
+static juce::String readerSpeech;
+
+bool AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() noexcept
+{
+  return readerActive;
+}
+
+void AccessibilityUI::ScreenReaderAnnouncer::announce(juce::Component &, const juce::String &text, bool)
+{
+  if (readerActive)
+    readerSpeech = text;
+}
 
 static void testMusicalSpeechFormatter()
 {
@@ -159,6 +177,126 @@ static void testStage1UiAccessibilityPolish()
   CHECK(brightness->getValue() == 122.0);
   CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(*brightness, juce::KeyPress(juce::KeyPress::backspaceKey)));
   CHECK(brightness->getValue() == 100.0);
+}
+
+static juce::Component *findByTitle(juce::Component &parent, const juce::String &title)
+{
+  for (auto *child : parent.getChildren())
+  {
+    if (child->getTitle() == title)
+      return child;
+    if (auto *match = findByTitle(*child, title))
+      return match;
+  }
+  return nullptr;
+}
+
+static void testPreferencesSpaceAndCapture()
+{
+  const auto saved = NavigationShortcuts::getKeyMappings();
+  juce::ApplicationCommandManager manager;
+  juce::ApplicationCommandInfo command(12345);
+  command.setInfo("Capture test", "Capture test", "Tests", 0);
+  manager.registerCommand(command);
+  NavigationShortcutsOverlay overlay;
+  overlay.setSize(800, 700);
+  overlay.getPanel().setCommandManager(&manager);
+  overlay.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+  overlay.setVisible(true);
+  overlay.toFront(true);
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(30);
+  const juce::KeyPress space(juce::KeyPress::spaceKey);
+  auto *close = findByTitle(overlay, TR("dialog.close"));
+  CHECK(close != nullptr);
+  int closes = 0;
+  overlay.onClose = [&] { ++closes; };
+  close->grabKeyboardFocus();
+  CHECK(close->hasKeyboardFocus(false));
+  CHECK(overlay.keyPressed(space));
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+  CHECK(closes == 0);
+  readerActive = true;
+  CHECK(overlay.keyPressed(space));
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+  CHECK(closes == 1);
+
+  auto *button = findByTitle(overlay, "Capture test");
+  CHECK(dynamic_cast<juce::TextButton *>(button) != nullptr);
+  button->grabKeyboardFocus();
+  CHECK(button->keyPressed(space));
+  CHECK(readerSpeech == "Press a key to bind, or Tab to cancel");
+  CHECK(!button->keyPressed(juce::KeyPress(juce::KeyPress::tabKey)));
+  CHECK(readerSpeech == TR("dialog.cancel"));
+  CHECK(button->keyPressed(space));
+  CHECK(overlay.keyPressed(space));
+  CHECK(manager.getKeyMappings()->findCommandForKeyPress(space) == command.commandID);
+  readerActive = false;
+  NavigationShortcuts::setKeyMappings(saved);
+}
+
+static void testWorkspaceZoomTitles()
+{
+  auto &locale = Localization::getInstance();
+  locale.setLanguage("en");
+  PianoRollComponent roll;
+  PianoRollWorkspaceView workspace(roll);
+  std::vector<std::pair<juce::Component *, juce::String>> controls;
+  for (auto key : {"a11y.horizontal_zoom", "a11y.vertical_pitch_zoom", "tooltip.blob_height",
+                   "tooltip.vertical_auto_zoom", "a11y.overview"})
+  {
+    auto *control = findByTitle(workspace, TR(key));
+    CHECK(control != nullptr);
+    controls.emplace_back(control, key);
+  }
+  locale.setLanguage("ru");
+  locale.dispatchPendingMessages();
+  for (const auto &[control, key] : controls)
+    CHECK(control->getTitle() == TR(key));
+  locale.setLanguage("en");
+}
+
+static void testBreathPreviewAndInspector()
+{
+  Project project;
+  auto &audio = project.getAudioData();
+  audio.sampleRate = SAMPLE_RATE;
+  audio.melSpectrogram.assign(260, std::vector<float>(1, 0.0f));
+  audio.breathSibilance.assign(260, 0);
+  for (int start : {100, 200})
+    std::fill_n(audio.breathSibilance.begin() + start, 10, breathsibilance::Breath);
+  audio.breathGainDb.assign(260, 0.0f);
+  audio.breathGainDb[200] = -3.0f;
+  project.addNote(Note(5, 25, 60.0f));
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  PianoRollAccessibilityController controller(roll);
+  const juce::KeyPress right(juce::KeyPress::rightKey);
+  CHECK(controller.handleKeyPress(right));
+  CHECK(project.getNotes().front().isSelected());
+  int start = -1, end = -1;
+  roll.onPreviewRegionRequested = [&](int a, int b) { start = a; end = b; };
+  juce::String speech;
+  controller.onAnnouncement = [&](const juce::String &text) { speech = text; };
+  CHECK(controller.executeCommand(CommandIDs::a11yToggleBreathMode));
+  for (auto id : {CommandIDs::a11yPreviewNote, CommandIDs::a11ySpeakInspector})
+  {
+    speech.clear();
+    CHECK(controller.executeCommand(id));
+    CHECK(speech == TR("a11y.no_breath_selected"));
+    CHECK(start == -1);
+  }
+  CHECK(controller.handleKeyPress(right));
+  CHECK(controller.handleKeyPress(right));
+  CHECK(controller.executeCommand(CommandIDs::a11yPreviewNote));
+  CHECK(start == 200 && end == 210);
+  speech.clear();
+  CHECK(controller.executeCommand(CommandIDs::a11ySpeakInspector));
+  CHECK(speech.contains("Breath 2 of 2"));
+  CHECK(speech.contains("-3.0 dB"));
+  CHECK(speech.contains(MusicalSpeechFormatter::formatTimelinePosition(
+      TimelineDisplayMode::Beats, 0, framesToSeconds(199.5f), 120, 4, 4)));
+  CHECK(speech.contains("duration " + MusicalSpeechFormatter::formatDuration(framesToSeconds(10))));
 }
 
 static void testControllerNavigationCoalescingAndUndo()
@@ -1921,6 +2059,9 @@ int main()
   testReaperCursorTracker();
   testHostCursorCommands();
   testStage1UiAccessibilityPolish();
+  testPreferencesSpaceAndCapture();
+  testWorkspaceZoomTitles();
+  testBreathPreviewAndInspector();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
   testStage2EditingParity();
