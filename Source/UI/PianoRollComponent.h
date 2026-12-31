@@ -296,7 +296,8 @@ public:
   // (PolyphonicNoteLayer::getAssignmentAudition); ends with
   // onPolyphonicDragFinished.
   std::function<void()> onPolyphonicAssignmentAudition;
-  std::function<void(int)> onAssignmentKeyAuditionRequested;
+  std::function<void(const PolyphonicNoteLayer::AssignmentAudition &)> onAssignmentKeyAuditionRequested;
+  std::function<bool(int key, bool liveEdit)> onPolyphonicKeyAuditionRequested;
   std::function<void()> onNoteDragAuditionFinished;
   std::function<void(int midiNote)> onPianoKeyAudition;
   std::function<void()> onPianoKeyAuditionFinished;
@@ -488,6 +489,7 @@ private:
   void showResetMenu(Note &note);
   void setHoveredNote(Note *note);
   void updateScrollBars();
+  static float stepMidiInScale(float currentMidi, int direction, ScaleMode mode, int root, int referenceHz);
   bool nudgeSelectedNotesBySemitones(float semitoneDelta,
                                      bool useScaleSteps = false,
                                      bool commitNow = true);

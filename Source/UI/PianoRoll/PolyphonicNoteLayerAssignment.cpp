@@ -659,14 +659,7 @@ PolyphonicNoteLayer::AssignmentAudition PolyphonicNoteLayer::getAssignmentAuditi
     return assignmentTone(pressedNote, pressedNote, 0.0f);
   if (assignTarget.valid())
     return assignmentTone(pressedNote, assignTarget.candidate, assignTarget.ratio);
-  out.note = pressedNote;
-  // The note as it is: its own sound once its masks exist.
-  const bool masks = pressedNote < static_cast<int>(builtFor->masks.size()) &&
-                     !builtFor->masks[static_cast<size_t>(pressedNote)].partials.empty();
-  out.separated = masks;
-  if (!masks)
-    return assignmentTone(pressedNote, -1, 0.0f);
-  return out;
+  return activeAssignmentAudition(pressedNote);
 }
 
 PolyphonicNoteLayer::AssignmentAudition PolyphonicNoteLayer::assignmentTone(
@@ -696,12 +689,24 @@ PolyphonicNoteLayer::AssignmentAudition PolyphonicNoteLayer::assignmentTone(
 }
 
 std::optional<PolyphonicNoteLayer::AssignmentAudition>
-PolyphonicNoteLayer::getToneAuditionForKey(int key) const
+PolyphonicNoteLayer::getAssignmentAuditionForKey(int key) const
 {
   const auto info = getNoteInfo(key);
-  if (!assignmentMode || !info)
+  if (!assignmentMode || !info || key < 0)
     return std::nullopt;
-  return assignmentTone(key, info->isCandidate ? key : -1, 0.0f);
+  return info->isCandidate ? assignmentTone(key, key, 0.0f) : activeAssignmentAudition(key);
+}
+
+PolyphonicNoteLayer::AssignmentAudition PolyphonicNoteLayer::activeAssignmentAudition(int key) const
+{
+  // The note as it is: its own sound once its masks exist.
+  if (key >= static_cast<int>(builtFor->masks.size()) ||
+      builtFor->masks[static_cast<size_t>(key)].partials.empty())
+    return assignmentTone(key, -1, 0.0f);
+  AssignmentAudition out;
+  out.note = key;
+  out.separated = true;
+  return out;
 }
 
 void PolyphonicNoteLayer::assignmentMouseUp()
@@ -805,17 +810,20 @@ PolyphonicNoteLayer::getAssignmentTargetsForNote(int key) const
   return targets;
 }
 
-bool PolyphonicNoteLayer::reassignNoteToTarget(int key, const AssignmentTargetOption &target)
+std::optional<PolyphonicNoteLayer::AssignmentAudition>
+PolyphonicNoteLayer::reassignNoteToTarget(int key, const AssignmentTargetOption &target)
 {
   if (drag != Drag::none || !onAssignmentCommitted)
-    return false;
+    return std::nullopt;
   for (const auto &option : getAssignmentTargetsForNote(key))
     if (option.candidate == target.candidate && option.ratio == target.ratio)
     {
+      // Capture the tone before the commit replaces the analysis.
+      auto tone = assignmentTone(key, option.candidate, option.ratio);
       applyAssignmentTarget(key, option);
-      return true;
+      return tone;
     }
-  return false;
+  return std::nullopt;
 }
 
 bool PolyphonicNoteLayer::splitAssignmentNoteAt(int key, double projectSeconds)

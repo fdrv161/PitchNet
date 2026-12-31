@@ -908,7 +908,24 @@ static void testStage2EditingParity()
   polyRoll.setProject(&polyProject);
   auto* polyController = polyRoll.getAccessibilityController();
   CHECK(polyController != nullptr && polyRoll.isPolyphonicActive());
+  int isolated = 0, live = 0, context = 0;
+  bool available = true;
+  polyRoll.onPolyphonicKeyAuditionRequested = [&](int key, bool editing) {
+    CHECK(key == 0);
+    if (!available)
+      return false;
+    editing ? ++live : ++isolated;
+    return true;
+  };
+  polyRoll.onPreviewRegionRequested = [&](int, int) { ++context; };
   CHECK(polyController->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+  CHECK(isolated == 1 && context == 0);
+  CHECK(polyController->executeCommand(CommandIDs::a11yPreviewNote));
+  CHECK(isolated == 2 && context == 0);
+  available = false;
+  CHECK(polyController->executeCommand(CommandIDs::a11yPreviewNote));
+  CHECK(context == 1);
+  available = true;
   const auto beforePoly = polyRoll.getPolyphonicLayer().getNoteInfo(0);
   CHECK(beforePoly.has_value());
 
@@ -926,6 +943,42 @@ static void testStage2EditingParity()
   CHECK(afterPos->startSeconds > afterDur->startSeconds + 0.005);
   CHECK(std::abs((afterPos->endSeconds - afterPos->startSeconds) -
                  (afterDur->endSeconds - afterDur->startSeconds)) < 1.0e-4);
+
+  CHECK(live == 2);
+  polyRoll.setTimelineDisplayMode(TimelineDisplayMode::Beats);
+  polyRoll.setTimelineTempoBpm(120.0);
+  polyRoll.setTimelineGridDivision(TimelineGridDivision::Eighth);
+  polyRoll.setTimelineDragSnap(true);
+  auto& polyLayer = polyRoll.getPolyphonicLayer();
+  CHECK(polyController->handleKeyPress(ctrlUp));
+  CHECK(std::abs(polyLayer.getNoteInfo(0)->startSeconds - 0.25) < 1.0e-5);
+  CHECK(polyController->executeCommand(CommandIDs::a11yPropNoteDuration));
+  CHECK(polyController->handleKeyPress(ctrlDown));
+  // Half a 1% stretch step on the original 400 ms note.
+  constexpr double stretchTolerance = 0.002001;
+  CHECK(std::abs(polyLayer.getNoteInfo(0)->endSeconds - 0.50) < stretchTolerance);
+  CHECK(polyController->handleKeyPress(ctrlUp));
+  CHECK(std::abs(polyLayer.getNoteInfo(0)->endSeconds - 0.75) < stretchTolerance);
+
+  polyRoll.setScaleMode(ScaleMode::Major);
+  polyRoll.setScaleRootNote(0);
+  polyRoll.setSnapToSemitoneDrag(true);
+  polyRoll.setDragSnapMode(DragSnapMode::Scale);
+  float heardShift = 0.0f;
+  polyRoll.onPolyphonicDragAudition = [&](const std::vector<int>& keys) {
+    CHECK(keys == std::vector<int>{0} && keys == polyLayer.getDraggedNotes());
+    heardShift = polyLayer.currentEdits().at(0).semitones;
+  };
+  CHECK(polyController->executeCommand(CommandIDs::a11yPropPitch));
+  CHECK(polyController->handleKeyPress(ctrlUp));
+  CHECK(std::abs(heardShift - 2.0f) < 1.0e-4f);
+  CHECK(polyController->executeCommand(CommandIDs::a11yNudgePitchDownChromatic));
+  CHECK(std::abs(heardShift - 1.0f) < 1.0e-4f);
+  CHECK(polyController->handleKeyPress(juce::KeyPress(juce::KeyPress::upKey,
+      juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier, 0)));
+  CHECK(std::abs(heardShift - 1.01f) < 1.0e-4f);
+  polyController->flushPendingCommit();
+  CHECK(polyLayer.getDraggedNotes().empty());
 
   // Enter in Polyphonic Note Assignment Mode belongs to assignment toggle, not quick-snap.
   polyRoll.setPolyphonicAssignmentMode(true);
@@ -1364,15 +1417,20 @@ static void testPolyphonicAssignmentAccessibility()
   const auto items = layer.getOrderedNotesForNavigation();
   CHECK(items.size() == 2 && !items[0].isCandidate && items[1].isCandidate);
   int heard = -1, changes = 0;
-  roll.onAssignmentKeyAuditionRequested = [&](int key) {
-    const auto tone = layer.getToneAuditionForKey(key);
-    CHECK(tone && !tone->f0.empty() && tone->note == key);
-    heard = key;
+  PolyphonicNoteLayer::AssignmentAudition lastSound;
+  roll.onAssignmentKeyAuditionRequested = [&](const auto& sound) {
+    CHECK(sound.separated || !sound.f0.empty());
+    lastSound = sound;
+    heard = sound.note;
   };
   roll.onPolyphonicAssignmentChanged = [&] { ++changes; };
   CHECK(controller->handleKeyPress(K(K::rightKey)) && layer.getSelection().count(0));
   heard = -1;
   CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && heard == 0);
+  CHECK(!lastSound.separated && lastSound.f0.front() == 220.0f);
+  analysis->masks[0].partials.emplace_back();
+  CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && lastSound.separated);
+  analysis->masks[0].partials.clear();
   CHECK(controller->handleKeyPress(K(K::rightKey, juce::ModifierKeys::shiftModifier, 0)));
   CHECK(layer.getSelection().empty());
   heard = -1;
@@ -1384,10 +1442,14 @@ static void testPolyphonicAssignmentAccessibility()
   CHECK(controller->handleKeyPress(K(K::leftKey)));
   const K up(K::upKey, juce::ModifierKeys::ctrlModifier, 0);
   const K down(K::downKey, juce::ModifierKeys::ctrlModifier, 0);
+  lastSound = {};
   CHECK(controller->handleKeyPress(up) && changes == 3 && layer.getSelection().count(1));
+  CHECK(lastSound.candidate == 1 && !lastSound.f0.empty() && lastSound.f0.front() == 440.0f);
   CHECK(controller->handleKeyPress(down) && changes == 4 && layer.getSelection().count(0));
   layer.setCandidateThreshold(1.0f);
+  lastSound = {};
   CHECK(controller->handleKeyPress(up) && changes == 5);
+  CHECK(lastSound.ratio == 2.0f && !lastSound.f0.empty() && lastSound.f0.front() == 440.0f);
   CHECK(layer.getNoteInfo(0) && std::abs(layer.getNoteInfo(0)->midi - 69.0f) < 0.01f);
   CHECK(controller->handleKeyPress(down) && changes == 6);
   CHECK(layer.getNoteInfo(0) && std::abs(layer.getNoteInfo(0)->midi - 57.0f) < 0.01f);
@@ -1473,6 +1535,13 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::shiftModifier, 0)));
   CHECK(!project.getNotes()[0].isSelected());
   CHECK(project.getNotes()[1].isSelected() && project.getNotes()[2].isSelected());
+  int heardStart = -1;
+  roll.onNoteDragAudition = [&](const Note& note) { heardStart = note.getStartFrame(); };
+  CHECK(controller->executeCommand(CommandIDs::a11yNudgePitchUpChromatic));
+  CHECK(heardStart == project.getNotes()[2].getStartFrame());
+  controller->flushPendingCommit();
+  roll.onNoteDragAudition = {};
+  history.undo();
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
 
   // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)

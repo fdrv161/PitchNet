@@ -1034,7 +1034,7 @@ std::vector<int> PolyphonicNoteLayer::getDraggedNotes() const
     const auto audition = getAssignmentAudition();
     return audition.separated ? std::vector<int>{audition.note} : std::vector<int>{};
   }
-  if (drag == Drag::notes)
+  if (drag == Drag::notes || drag == Drag::preview)
   {
     std::vector<int> notes;
     for (int note : selection)
@@ -1502,6 +1502,8 @@ PolyphonicNoteLayer::getNoteInfo(int key) const
   info.gainDb = edit.gainDb;
   info.startSeconds = playedAt(key, edit, n.startFrame);
   info.endSeconds = playedAt(key, edit, n.endFrame);
+  const auto map = polyphonic::stretchMap(*builtFor, source, edit);
+  info.stretchStepSeconds = (n.endFrame - (map.cuts() ? n.startFrame : map.anchor)) * secondsPerFrame() / 100.0;
   info.muted = edit.mute;
   info.isCopy = polyphonic::isCopyKey(key);
   info.isCandidate = assignmentMode && !n.active;

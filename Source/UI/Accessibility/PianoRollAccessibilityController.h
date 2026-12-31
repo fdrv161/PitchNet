@@ -158,10 +158,12 @@ private:
     bool adjustVocalTransform(PropertyMode mode, int direction, bool coarse, bool fine);
     bool adjustVocalGainOrSibilant(bool sibilant, int direction, bool coarse, bool fine);
     bool adjustBreathGain(int direction, bool coarse, bool fine);
-    bool adjustPolyphonicProperty(PropertyMode mode, int direction, bool coarse, bool fine);
+    bool adjustPolyphonicProperty(PropertyMode mode, int direction, bool coarse, bool fine,
+                                  bool bypassScaleSnap = false);
 
     // Direct musical commands
     bool auditionSelectedNote();
+    void playPolyphonicPreview(int key, double startSeconds, double endSeconds);
     void playSingleNoteAutoPreview(int startFrame, int endFrame);
     bool quickSnapSelectedNotes(bool valueOnly = true);
     bool splitOrMergeSelectedNotes(bool merge);

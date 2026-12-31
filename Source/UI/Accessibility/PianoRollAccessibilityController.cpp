@@ -1794,8 +1794,11 @@ bool PianoRollAccessibilityController::editAssignment(int direction)
     {
         if ((target.midi - info->midi) * direction <= 0.0f)
             continue;
-        if (!layer.reassignNoteToTarget(info->key, target))
+        const auto tone = layer.reassignNoteToTarget(info->key, target);
+        if (!tone)
             break;
+        if (owner_.onAssignmentKeyAuditionRequested)
+            owner_.onAssignmentKeyAuditionRequested(*tone);
         const auto pitch = MusicalSpeechFormatter::formatPitchAndCents(target.midi, refHz);
         if (target.candidate >= 0)
         {
@@ -1827,7 +1830,8 @@ bool PianoRollAccessibilityController::focusAssignmentItem(int key)
         ensureNoteVisibleInViewport(info->startSeconds, info->endSeconds, info->midi);
         owner_.repaint();
         if (autoPreviewOnNavigate_ && owner_.onAssignmentKeyAuditionRequested)
-            owner_.onAssignmentKeyAuditionRequested(key);
+            if (const auto audition = layer.getAssignmentAuditionForKey(key))
+                owner_.onAssignmentKeyAuditionRequested(*audition);
         announce(getFocusSummaryString());
     }
     return true;
@@ -1958,11 +1962,7 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
         owner_.repaint();
 
         if (autoPreviewOnNavigate_ && !target.muted)
-        {
-            const int startFrame = std::max(0, secondsToFrames(static_cast<float>(target.startSeconds)));
-            const int endFrame = std::max(startFrame + 1, secondsToFrames(static_cast<float>(target.endSeconds)));
-            playSingleNoteAutoPreview(startFrame, endFrame);
-        }
+            playPolyphonicPreview(target.key, target.startSeconds, target.endSeconds);
 
         juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(target.midi, refHz);
         if (target.muted)
@@ -2123,9 +2123,8 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
         owner_.repaint();
         if (autoPreviewOnNavigate_ && !ordered[static_cast<size_t>(idx)].muted)
         {
-            const int startFrame = std::max(0, secondsToFrames(static_cast<float>(ordered[static_cast<size_t>(idx)].startSeconds)));
-            const int endFrame = std::max(startFrame + 1, secondsToFrames(static_cast<float>(ordered[static_cast<size_t>(idx)].endSeconds)));
-            playSingleNoteAutoPreview(startFrame, endFrame);
+            const auto& target = ordered[static_cast<size_t>(idx)];
+            playPolyphonicPreview(target.key, target.startSeconds, target.endSeconds);
         }
         announce(TR(toLast ? "a11y.last_note" : "a11y.first_note")
                      .replace("{info}",
@@ -2893,11 +2892,7 @@ bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
                 ensureNoteVisibleInViewport(n.startSeconds, n.endSeconds, n.midi);
                 owner_.repaint();
                 if (autoPreviewOnNavigate_)
-                {
-                    const int sf = std::max(0, secondsToFrames(static_cast<float>(n.startSeconds)));
-                    const int ef = std::max(sf + 1, secondsToFrames(static_cast<float>(n.endSeconds)));
-                    playSingleNoteAutoPreview(sf, ef);
-                }
+                    playPolyphonicPreview(n.key, n.startSeconds, n.endSeconds);
                 announce(formatHitMessage(idx, total, n.midi, res.reason, wrapped));
                 return true;
             }
@@ -3056,11 +3051,7 @@ bool PianoRollAccessibilityController::navigatePolyphonicChordGroup(int directio
     owner_.repaint();
 
     if (autoPreviewOnNavigate_ && !target.muted)
-    {
-        const int sf = std::max(0, secondsToFrames(static_cast<float>(target.startSeconds)));
-        const int ef = std::max(sf + 1, secondsToFrames(static_cast<float>(target.endSeconds)));
-        playSingleNoteAutoPreview(sf, ef);
-    }
+        playPolyphonicPreview(target.key, target.startSeconds, target.endSeconds);
 
     int clusterCount = 0;
     for (const auto& entry : ordered)
@@ -3183,6 +3174,14 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
         playSingleNoteAutoPreview(note->getStartFrame(), note->getEndFrame());
     announce(MusicalSpeechFormatter::formatPitchAndCents(note->getAdjustedMidiNote(), refHz));
     return true;
+}
+
+void PianoRollAccessibilityController::playPolyphonicPreview(int key, double startSeconds, double endSeconds)
+{
+    if (owner_.onPolyphonicKeyAuditionRequested && owner_.onPolyphonicKeyAuditionRequested(key, false))
+        return;
+    const int start = std::max(0, secondsToFrames(static_cast<float>(startSeconds)));
+    playSingleNoteAutoPreview(start, std::max(start + 1, secondsToFrames(static_cast<float>(endSeconds))));
 }
 
 void PianoRollAccessibilityController::playSingleNoteAutoPreview(int startFrame, int endFrame)
@@ -3447,7 +3446,7 @@ bool PianoRollAccessibilityController::adjustPitchChromaticStep(int direction)
 {
     const int dir = direction >= 0 ? 1 : -1;
     if (owner_.isPolyphonicActive())
-        return adjustPolyphonicProperty(PropertyMode::Pitch, dir, false, false);
+        return adjustPolyphonicProperty(PropertyMode::Pitch, dir, false, false, /*bypassScaleSnap=*/true);
     return adjustVocalPitchSemitones(static_cast<float>(dir), false, /*bypassScaleSnap=*/true);
 }
 
@@ -3487,9 +3486,6 @@ bool PianoRollAccessibilityController::adjustVocalPitchSemitones(float deltaSemi
         return true;
     }
 
-    if (owner_.onNoteDragAudition)
-        owner_.onNoteDragAudition(*selected.front());
-
     scheduleCommit();
 
     const auto ordered = getOrderedVocalNotes();
@@ -3497,6 +3493,8 @@ bool PianoRollAccessibilityController::adjustVocalPitchSemitones(float deltaSemi
     const Note* primary = (focusIdx >= 0 && focusIdx < static_cast<int>(ordered.size()))
                               ? ordered[static_cast<size_t>(focusIdx)]
                               : selected.front();
+    if (owner_.onNoteDragAudition)
+        owner_.onNoteDragAudition(*primary);
     ensureNoteVisibleInViewport(framesToSeconds(primary->getStartFrame()),
                                 framesToSeconds(primary->getEndFrame()),
                                 primary->getAdjustedMidiNote());
@@ -3824,7 +3822,8 @@ bool PianoRollAccessibilityController::adjustBreathGain(int direction, bool coar
 bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mode,
                                                                 int direction,
                                                                 bool coarse,
-                                                                bool fine)
+                                                                bool fine,
+                                                                bool bypassScaleSnap)
 {
     auto* proj = owner_.getProject();
     if (proj == nullptr || !owner_.isPolyphonicActive())
@@ -3854,6 +3853,13 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
         else
         {
             deltaSemis = static_cast<float>(direction * (coarse ? 12 : 1));
+            if (!coarse && !bypassScaleSnap && owner_.snapToSemitoneDrag &&
+                owner_.dragSnapMode == DragSnapMode::Scale)
+            {
+                if (const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_)))
+                    deltaSemis = owner_.stepMidiInScale(info->midi, direction, owner_.selectedScaleMode,
+                                                       owner_.selectedScaleRootNote, proj->getPitchReferenceHz()) - info->midi;
+            }
         }
 
         if (pendingKind_ != PendingKind::PolyPitchShift ||
@@ -3870,10 +3876,8 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
         pendingPolySemitoneDelta_ = juce::jlimit(-24.0f, 24.0f, pendingPolySemitoneDelta_ + deltaSemis);
         layer.previewSelectionShift(pendingPolySemitoneDelta_);
         if (owner_.onPolyphonicDragAudition)
-        {
-            std::vector<int> keys(layer.getSelection().begin(), layer.getSelection().end());
-            owner_.onPolyphonicDragAudition(keys);
-        }
+            if (const auto keys = layer.getDraggedNotes(); !keys.empty())
+                owner_.onPolyphonicDragAudition(keys);
         owner_.repaint();
         scheduleCommit();
         announce(currentPropertyValueString(mode));
@@ -3905,6 +3909,7 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
     }
 
     flushPendingCommit();
+    const int focusKey = getFocusedPolyNoteKey(layer, polyFocusOrderIndex_);
     double stepSec = 0.02;
     if (coarse)
     {
@@ -3912,10 +3917,18 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
                       ? owner_.getTimelineBeatSeconds()
                       : 0.10;
     }
-    else if (owner_.timelineDragSnap && !fine &&
-             owner_.timelineDisplayMode == TimelineDisplayMode::Beats)
+    else if (!fine && owner_.shouldSnapTimeDrag({}))
     {
-        stepSec = owner_.getTimelineGridSeconds();
+        if (const auto info = layer.getNoteInfo(focusKey))
+        {
+            const bool end = mode == PropertyMode::NoteEnd || mode == PropertyMode::NoteDuration;
+            const double edge = end ? info->endSeconds : info->startSeconds;
+            stepSec = direction * (owner_.snapDragTime(edge, {}) - edge);
+            // Mouse stretches round to 1%: don't get stuck just short of a line.
+            const double tolerance = mode == PropertyMode::NotePosition ? 0.0 : info->stretchStepSeconds * 0.5;
+            if (stepSec < tolerance + 1.0e-6)
+                stepSec += owner_.getTimelineGridSeconds();
+        }
     }
 
     bool changed = false;
@@ -3929,9 +3942,8 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
     owner_.repaint();
     juce::String msg = currentPropertyValueString(mode);
     const bool isEdgeAdjust = (mode == PropertyMode::NoteStart || mode == PropertyMode::NoteEnd);
-    const int focusKey = layer.getSelection().empty()
-                             ? -1
-                             : getFocusedPolyNoteKey(layer, polyFocusOrderIndex_);
+    if (changed && owner_.onPolyphonicKeyAuditionRequested)
+        owner_.onPolyphonicKeyAuditionRequested(focusKey, true);
     if (!changed)
         msg += " " + TR("a11y.limit");
     else if (isEdgeAdjust && focusKey >= 0)
@@ -4029,7 +4041,8 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
             rememberAssignmentKey(info->key);
         }
         if (owner_.onAssignmentKeyAuditionRequested)
-            owner_.onAssignmentKeyAuditionRequested(info->key);
+            if (const auto audition = layer.getAssignmentAuditionForKey(info->key))
+                owner_.onAssignmentKeyAuditionRequested(*audition);
         announce(TR(info->isCandidate ? "a11y.assignment_candidate_preview" : "a11y.preview_pitch")
                      .replace("{pitch}", MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz)));
         return true;
@@ -4046,11 +4059,8 @@ bool PianoRollAccessibilityController::auditionSelectedNote()
         const auto& layer = owner_.getPolyphonicLayer();
         if (const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_)))
         {
-            const int startFrame = std::max(0, secondsToFrames(static_cast<float>(info->startSeconds)));
-            const int endFrame = std::max(startFrame + 1, secondsToFrames(static_cast<float>(info->endSeconds)));
-            owner_.setPreviewPlaybackState(true, startFrame, endFrame);
-            if (owner_.onPreviewRegionRequested)
-                owner_.onPreviewRegionRequested(startFrame, endFrame);
+            flushPendingCommit();
+            playPolyphonicPreview(info->key, info->startSeconds, info->endSeconds);
             announce(TR("a11y.preview_pitch")
                          .replace("{pitch}",
                                   MusicalSpeechFormatter::formatPitchAndCents(info->midi, refHz)));
@@ -5010,11 +5020,7 @@ bool PianoRollAccessibilityController::navigateReferenceMismatch(int direction)
             ensureNoteVisibleInViewport(n.startSeconds, n.endSeconds, n.midi);
             owner_.repaint();
             if (autoPreviewOnNavigate_)
-            {
-                const int sf = std::max(0, secondsToFrames(static_cast<float>(n.startSeconds)));
-                const int ef = std::max(sf + 1, secondsToFrames(static_cast<float>(n.endSeconds)));
-                playSingleNoteAutoPreview(sf, ef);
-            }
+                playPolyphonicPreview(n.key, n.startSeconds, n.endSeconds);
         });
     }
     else

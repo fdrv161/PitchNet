@@ -357,15 +357,15 @@ private:
   void auditionDraggedNote(const Note &note);
   // Live audition of a drag on a polyphonic take: the dragged notes, rendered
   // on their own with the drag's edits (EditorController::renderPolyphonicAuditionAsync).
-  void auditionPolyphonicNotes(const std::vector<int> &notes);
+  void auditionPolyphonicNotes(const std::vector<int> &notes, bool keyboard = false);
   // Live Audition in note assignment mode: a held note's own (unedited)
   // sound, or a tone along the pitch of a held candidate or of where a
   // dragged note would snap (PolyphonicNoteLayer::getAssignmentAudition).
   void auditionAssignment();
-  void auditionAssignmentKeyFromKeyboard(int key);
+  void scheduleKeyboardAuditionEnd(int delayMs);
   void playAssignment(const PolyphonicNoteLayer::AssignmentAudition &audition);
-  unsigned assignmentPreviewGeneration = 0;
-  bool keyboardAssignmentAuditionActive = false;
+  unsigned keyboardPreviewGeneration = 0;
+  std::optional<int> keyboardAuditionKey; // -1 for a synthetic assignment tone
   // Live Audition of polyphonic notes: the selected notes are rendered once
   // (on selection, before any drag); a pitch drag then plays that render
   // resampled by the drag's shift, at once. Anything else (a stretch, other

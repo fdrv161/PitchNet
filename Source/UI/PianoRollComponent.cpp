@@ -3818,10 +3818,8 @@ void PianoRollComponent::setUndoManager(PitchUndoManager *manager)
   noteSplitter->setUndoManager(manager);
 }
 
-namespace
-{
-float stepMidiInScale(float currentMidi, int stepDirection, ScaleMode mode,
-                      int rootNote, int referenceHz)
+float PianoRollComponent::stepMidiInScale(float currentMidi, int stepDirection, ScaleMode mode,
+                                           int rootNote, int referenceHz)
 {
   if (mode == ScaleMode::Chromatic || mode == ScaleMode::None || stepDirection == 0)
     return currentMidi + static_cast<float>(stepDirection);
@@ -3844,7 +3842,6 @@ float stepMidiInScale(float currentMidi, int stepDirection, ScaleMode mode,
 
   return static_cast<float>(candidate) + fractionalRemainder + refOffset;
 }
-} // namespace
 
 bool PianoRollComponent::nudgeSelectedNotesBySemitones(float semitoneDelta,
                                                        bool useScaleSteps,

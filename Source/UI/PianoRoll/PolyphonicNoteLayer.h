@@ -241,6 +241,7 @@ public:
     float gainDb = 0.0f;
     double startSeconds = 0.0;
     double endSeconds = 0.0;
+    double stretchStepSeconds = 0.0;
     bool muted = false;
     bool isCopy = false;
     bool isCandidate = false;
@@ -257,10 +258,10 @@ public:
   };
   bool toggleAssignmentNoteActive(int key);
   std::vector<AssignmentTargetOption> getAssignmentTargetsForNote(int key) const;
-  bool reassignNoteToTarget(int key, const AssignmentTargetOption &target);
+  std::optional<AssignmentAudition> reassignNoteToTarget(int key, const AssignmentTargetOption &target);
   bool splitAssignmentNoteAt(int key, double projectSeconds);
   bool mergeAssignmentNoteWithPartner(int key);
-  std::optional<AssignmentAudition> getToneAuditionForKey(int key) const;
+  std::optional<AssignmentAudition> getAssignmentAuditionForKey(int key) const;
   bool shiftSelectionTimeSeconds(double deltaSeconds);
   bool stretchSelectionEdgeSeconds(bool startEdge, double deltaSeconds);
   bool snapSelectionPitch();
@@ -339,6 +340,7 @@ private:
    *  index) or on a harmonic of itself (ratio), or nowhere. */
   using AssignTarget = AssignmentTargetOption;
   void applyAssignmentTarget(int note, const AssignTarget &target);
+  AssignmentAudition activeAssignmentAudition(int key) const;
   AssignmentAudition assignmentTone(int key, int candidate, float ratio) const;
   void buildCandidateShapes(const std::vector<std::vector<float>> &levels, float scale,
                             float fallbackLevel);
