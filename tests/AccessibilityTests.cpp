@@ -252,6 +252,10 @@ static void testMouseDownFlushAndPolySelectionGuard()
     auto* controller = roll.getAccessibilityController();
     CHECK(controller != nullptr);
     auto& layer = roll.getPolyphonicLayer();
+    roll.setEditMode(EditMode::PitchDrawing);
+    CHECK(!controller->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey, 0, 0)));
+    CHECK(!roll.hasUnappliedDrawing() && !history.canUndo());
+    roll.setEditMode(EditMode::Select);
 
     // Guard check: if selection changes externally before flush, pending shift
     // must NOT be committed to the newly selected note.
@@ -387,14 +391,145 @@ static void testPitchDrawingAccessibility()
   CHECK(!roll.hasUnappliedDrawing() && history.canUndo());
   CHECK(!project.getNotes()[0].getBakedDeltaPitch().empty());
   CHECK(std::abs(audio.basePitch[39] + audio.deltaPitch[39] - 70.0f) < 1.0e-4f);
+  const auto drawnF0 = audio.f0;
+  const auto drawnBase = audio.basePitch;
+  const auto drawnDelta = audio.deltaPitch;
+  const auto drawnBaked = project.getNotes()[0].getBakedDeltaPitch();
+  CHECK(std::abs(drawnF0[39] - 466.164f) < 0.01f);
   history.undo();
   CHECK(project.getNotes()[0].getBakedDeltaPitch().empty());
   CHECK(project.getNotes()[0].getMidiNote() == 69.0f);
-  CHECK(!history.canUndo());
+  CHECK(audio.f0 == originalF0 && audio.basePitch == originalBase && audio.deltaPitch == originalDelta);
+  CHECK(!history.canUndo() && history.canRedo());
+  history.redo();
+  CHECK(history.canUndo() && !history.canRedo());
+  CHECK(audio.f0 == drawnF0 && audio.basePitch == drawnBase && audio.deltaPitch == drawnDelta);
+  CHECK(project.getNotes()[0].getBakedDeltaPitch() == drawnBaked);
+  history.undo();
   press(Key::returnKey);
   press(Key::deleteKey);
   CHECK(!roll.hasUnappliedDrawing() && !history.canUndo());
   CHECK(speech == "Pitch drawing cancelled");
+}
+
+static void testPitchDrawingEdges()
+{
+  Project empty, project;
+  auto& audio = project.getAudioData();
+  audio.sampleRate = SAMPLE_RATE;
+  audio.waveform.setSize(1, SAMPLE_RATE);
+  audio.f0.assign(80, 440.0f);
+  audio.melSpectrogram.resize(80);
+  audio.baseF0 = audio.f0;
+  audio.basePitch.assign(80, 69.0f);
+  audio.deltaPitch.assign(80, 0.0f);
+  project.addNote(Note(0, 40, 69.0f));
+  project.addNote(Note(40, 80, 69.0f));
+  const auto originalF0 = audio.f0;
+  PitchUndoManager history;
+  juce::String speech;
+  int renders = 0;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&empty);
+  roll.setUndoManager(&history);
+  roll.setEditMode(EditMode::PitchDrawing);
+  auto* controller = roll.getAccessibilityController();
+  auto* handler = roll.getPitchDrawingHandler();
+  CHECK(controller && handler);
+  controller->onAnnouncement = [&](const juce::String& text) { speech = text; };
+  roll.onPitchPreviewRenderRequested = [&] { ++renders; };
+  using Key = juce::KeyPress;
+  const int ctrl = juce::ModifierKeys::ctrlModifier;
+  const int alt = juce::ModifierKeys::altModifier;
+  const int octave = alt | juce::ModifierKeys::shiftModifier;
+  const auto press = [&](int code, int mods = 0) {
+    speech.clear();
+    CHECK(controller->handleKeyPress(Key(code, mods, 0)));
+  };
+  press(Key::returnKey);
+  CHECK(speech == "No vocal note frame available for a new point");
+  CHECK(!roll.hasUnappliedDrawing() && !handler->isPreviewPending() && !history.canUndo());
+  roll.setProject(&project);
+  press(Key::rightKey);
+  press(Key::returnKey);
+  press(Key::insertKey);
+  press(Key::insertKey);
+  press(Key::upKey, ctrl);
+  press(Key::leftKey);
+  CHECK(handler->getAnchors().size() == 3 && speech.startsWith("Point 2 of 3,"));
+  press(Key::deleteKey);
+  const auto pair = handler->getAnchors();
+  CHECK(pair.size() == 2);
+  CHECK(pair[0].frame == 20 && pair[0].midi == 69.0f);
+  CHECK(pair[1].frame == 28 && pair[1].midi == 70.0f);
+  CHECK(speech.startsWith("Point 2 of 2,") && speech == controller->getFocusSummaryString());
+  press(Key::deleteKey);
+  CHECK(handler->getAnchors().size() == 1);
+  CHECK(handler->getAnchors()[0].frame == 20 && handler->getAnchors()[0].midi == 69.0f);
+  CHECK(speech.startsWith("Point 1 of 1,") && speech == controller->getFocusSummaryString());
+  press(Key::deleteKey);
+  CHECK(speech == "Pitch drawing cancelled" && handler->getAnchors().empty());
+  CHECK(!roll.hasUnappliedDrawing() && audio.f0 == originalF0 && !history.canUndo());
+
+  press(Key::returnKey);
+  for (int i = 0; i < 6; ++i)
+    press(Key::leftKey, ctrl);
+  CHECK(handler->getAnchors()[0].frame == 0 && speech.endsWith(" (limit)"));
+  for (int i = 0; i < 4; ++i)
+    press(Key::upKey, octave);
+  CHECK(handler->getAnchors()[0].midi == 96.0f && speech.endsWith(" (limit)"));
+  controller->flushPendingCommit();
+  CHECK(std::isfinite(audio.f0.front()) && audio.f0.front() > 2000.0f);
+  for (int i = 0; i < 21; ++i)
+    press(Key::rightKey, ctrl);
+  CHECK(handler->getAnchors()[0].frame == 79 && speech.endsWith(" (limit)"));
+  for (int i = 0; i < 7; ++i)
+    press(Key::downKey, octave);
+  CHECK(handler->getAnchors()[0].midi == 24.0f && speech.endsWith(" (limit)"));
+  controller->flushPendingCommit();
+  CHECK(std::isfinite(audio.f0.back()) && std::abs(audio.f0.back() - 32.703f) < 0.01f);
+
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  roll.setCursorTime(0.0);
+  const auto focus = controller->getFocusSummaryString();
+  CHECK(!controller->handleKeyPress(Key(Key::rightKey, ctrl | alt, 0)));
+  CHECK(!controller->handleKeyPress(Key(Key::upKey, ctrl | alt, 0)));
+  CHECK(!controller->handleKeyPress(Key('Q', 0, 'q')));
+  roll.isCommandKeyMapped = [](const Key& key) { return key.getKeyCode() == Key::upKey; };
+  CHECK(!roll.keyPressed(Key(Key::upKey, 0, 0)));
+  roll.isCommandKeyMapped = nullptr;
+  CHECK(controller->handleKeyPress(Key('9', ctrl | alt, ']')));
+  CHECK(std::abs(roll.getCursorTime() - 0.1) < 1.0e-6);
+  CHECK(controller->handleKeyPress(Key('8', ctrl | alt, '[')));
+  CHECK(roll.getCursorTime() == 0.0 && controller->getFocusSummaryString() == focus);
+  CHECK(project.getNotes()[0].isSelected() && !project.getNotes()[1].isSelected());
+
+  const auto checkCancelled = [&] {
+    const int beforeFlush = renders;
+    roll.flushPendingAccessibilityCommit();
+    CHECK(renders == beforeFlush && !handler->isPreviewPending());
+    CHECK(!roll.hasUnappliedDrawing() && handler->getAnchors().empty());
+    CHECK(audio.f0 == originalF0 && !history.canUndo());
+    CHECK(!controller->getFocusSummaryString().startsWith("Point "));
+  };
+  press(Key::upKey, ctrl);
+  CHECK(handler->isPreviewPending());
+  roll.setEditMode(EditMode::Select);
+  checkCancelled();
+  press(Key::rightKey);
+  CHECK(!project.getNotes()[0].isSelected() && project.getNotes()[1].isSelected());
+  roll.setEditMode(EditMode::PitchDrawing);
+  for (Project* next : {&empty, static_cast<Project*>(nullptr)})
+  {
+    press(Key::returnKey);
+    press(Key::downKey, ctrl);
+    CHECK(handler->isPreviewPending() && roll.hasUnappliedDrawing());
+    roll.setProject(next);
+    checkCancelled();
+    CHECK(empty.getAudioData().f0.empty());
+    roll.setProject(&project);
+  }
 }
 
 static void testEdgesChromaticOutOfTuneAndCursorSplit()
@@ -428,14 +563,16 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(handler->getTitle().isNotEmpty());
 
   // Ctrl+Home / Ctrl+End jump to first/last note
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::endKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[2].isSelected());
   const int previewsAtEnd = previewCount;
   // Repeating Right arrow on the last note stays silent (does not re-audition)
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(previewCount == previewsAtEnd);
 
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
 
   // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
@@ -472,6 +609,7 @@ int main()
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
   testPitchDrawingAccessibility();
+  testPitchDrawingEdges();
   testEdgesChromaticOutOfTuneAndCursorSplit();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;

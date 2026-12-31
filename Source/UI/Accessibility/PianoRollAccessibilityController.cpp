@@ -1278,6 +1278,11 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
+    // Ctrl+Alt must not fall through to plain navigation; keep AltGr brackets for seeking.
+    const auto rawChar = key.getTextCharacter();
+    if (ctrl && alt && rawChar != '[' && rawChar != ']' && rawChar != '{' && rawChar != '}')
+        return false;
+
     // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
     if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
     {
@@ -1337,7 +1342,6 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     }
 
     // Bracket keys for playhead stepping
-    const juce::juce_wchar rawChar = key.getTextCharacter();
     if (rawChar == '[' || rawChar == '{')
     {
         flushPendingCommit();
