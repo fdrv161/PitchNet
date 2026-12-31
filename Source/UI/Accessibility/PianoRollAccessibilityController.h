@@ -197,6 +197,9 @@ private:
 
     PianoRollComponent& owner_;
     PropertyMode activeProperty_ = PropertyMode::Pitch;
+    enum class LastTimingEdge { None, Start, End };
+    LastTimingEdge lastTimingEdge_ = LastTimingEdge::None;
+    int lastTimingFocusId_ = -1;
 
     // Anchor & focus tracking (stored by chronological index / key, never raw Note*)
     int vocalAnchorIndex_ = -1;

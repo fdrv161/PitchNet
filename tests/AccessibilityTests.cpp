@@ -1409,7 +1409,7 @@ static void testReferenceTimingAndSpeech()
   pin({{s, boundary, 69.0f}, {boundary, e + 0.5, 72.0f}});
   CHECK(controller->handleKeyPress(
       juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::ctrlModifier, 0)));
-  CHECK(speech.startsWith("+25 ms, "));
+  CHECK(speech.startsWith(TR("a11y.prop.note_end") + ", +25 ms, "));
   pin({{s, e - 0.06, 69.0f}, {e - 0.06, e + 0.5, 72.0f}});
   CHECK(controller->handleKeyPress(
       juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::ctrlModifier, 0)));
@@ -1422,7 +1422,7 @@ static void testReferenceTimingAndSpeech()
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::leftKey,
       juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier, 0)));
   CHECK(project.getNotes().front().getStartFrame() == 39);
-  CHECK(speech.startsWith("-50 ms, "));
+  CHECK(speech.startsWith(TR("a11y.prop.note_start") + ", -50 ms, "));
 }
 
 static void testReferenceVocalFragments()

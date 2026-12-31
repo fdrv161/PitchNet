@@ -3442,6 +3442,7 @@ bool PianoRollAccessibilityController::adjustVocalTiming(bool moveStart,
     ensureNoteVisibleInViewport(startSec, endSec, primary->getAdjustedMidiNote());
 
     juce::String msg;
+    const bool isEdgeAdjust = (moveStart != moveEnd) && (activeProperty_ != PropertyMode::NoteDuration);
     if (moveStart && moveEnd)
         msg = formatProjectSeconds(startSec);
     else if (!moveStart && activeProperty_ == PropertyMode::NoteDuration)
@@ -3451,12 +3452,29 @@ bool PianoRollAccessibilityController::adjustVocalTiming(bool moveStart,
 
     if (!changed)
         msg += " " + TR("a11y.limit");
-    else if (moveStart != moveEnd && activeProperty_ != PropertyMode::NoteDuration)
+    else if (isEdgeAdjust)
     {
         // Front-load the reference delta so rapid nudging speaks "+14 ms" / "in sync" first.
         if (const auto refHint = buildReferenceEdgeHint(startSec, endSec, primary->getAdjustedMidiNote(), moveStart);
             refHint.isNotEmpty())
             msg = refHint + ", " + msg;
+    }
+
+    if (isEdgeAdjust)
+    {
+        // Announce which edge is moving only on the first nudge or when switching edges/notes.
+        const auto edge = moveStart ? LastTimingEdge::Start : LastTimingEdge::End;
+        if (lastTimingEdge_ != edge || lastTimingFocusId_ != idx)
+        {
+            msg = propertyName(moveStart ? PropertyMode::NoteStart : PropertyMode::NoteEnd) + ", " + msg;
+            lastTimingEdge_ = edge;
+            lastTimingFocusId_ = idx;
+        }
+    }
+    else
+    {
+        lastTimingEdge_ = LastTimingEdge::None;
+        lastTimingFocusId_ = -1;
     }
     announce(msg);
     return true;
@@ -3802,20 +3820,36 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
 
     owner_.repaint();
     juce::String msg = currentPropertyValueString(mode);
+    const bool isEdgeAdjust = (mode == PropertyMode::NoteStart || mode == PropertyMode::NoteEnd);
+    const int focusKey = layer.getSelection().empty()
+                             ? -1
+                             : getFocusedPolyNoteKey(layer, polyFocusOrderIndex_);
     if (!changed)
         msg += " " + TR("a11y.limit");
-    else if (mode == PropertyMode::NoteStart || mode == PropertyMode::NoteEnd)
+    else if (isEdgeAdjust && focusKey >= 0)
     {
-        if (const auto& sel = layer.getSelection(); !sel.empty())
+        if (const auto info = layer.getNoteInfo(focusKey))
         {
-            if (const auto info = layer.getNoteInfo(getFocusedPolyNoteKey(layer, polyFocusOrderIndex_)))
-            {
-                if (const auto refHint = buildReferenceEdgeHint(
-                        info->startSeconds, info->endSeconds, info->midi, mode == PropertyMode::NoteStart);
-                    refHint.isNotEmpty())
-                    msg = refHint + ", " + msg;
-            }
+            if (const auto refHint = buildReferenceEdgeHint(
+                    info->startSeconds, info->endSeconds, info->midi, mode == PropertyMode::NoteStart);
+                refHint.isNotEmpty())
+                msg = refHint + ", " + msg;
         }
+    }
+    if (isEdgeAdjust)
+    {
+        const auto edge = (mode == PropertyMode::NoteStart) ? LastTimingEdge::Start : LastTimingEdge::End;
+        if (lastTimingEdge_ != edge || lastTimingFocusId_ != focusKey)
+        {
+            msg = propertyName(mode) + ", " + msg;
+            lastTimingEdge_ = edge;
+            lastTimingFocusId_ = focusKey;
+        }
+    }
+    else
+    {
+        lastTimingEdge_ = LastTimingEdge::None;
+        lastTimingFocusId_ = -1;
     }
     announce(msg);
     return true;
