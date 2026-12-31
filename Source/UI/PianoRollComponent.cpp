@@ -2524,10 +2524,14 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
         const EditMode modes[] = { EditMode::Select, EditMode::Split,
                                    EditMode::PitchDrawing, EditMode::Timing };
         const auto mode = modes[*choice - 2];
+        // Restore focus before switching tools so async focus speech does not cut off the mode announcement.
+        if (safeThis->isShowing())
+          safeThis->grabKeyboardFocus();
         if (safeThis->onEditModeRequested)
           safeThis->onEditModeRequested(mode);
         else
           safeThis->setEditMode(mode);
+        return;
       }
       if (safeThis != nullptr)
         AccessibilityUI::restoreAccessibilityFocusAfterPopup(*safeThis);

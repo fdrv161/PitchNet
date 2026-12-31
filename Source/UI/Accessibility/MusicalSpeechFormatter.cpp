@@ -121,7 +121,9 @@ juce::String MusicalSpeechFormatter::formatDuration(double durationSeconds)
 
 juce::String MusicalSpeechFormatter::formatDecibels(float db)
 {
-    const float rounded = std::round(db * 10.0f) / 10.0f;
+    float rounded = std::round(db * 10.0f) / 10.0f;
+    if (rounded == 0.0f)
+        rounded = 0.0f; // Avoid "-0.0 dB"
     const juce::String sign = rounded > 0.0f ? "+" : "";
     return sign + juce::String(rounded, 1) + " dB";
 }
@@ -129,7 +131,9 @@ juce::String MusicalSpeechFormatter::formatDecibels(float db)
 juce::String MusicalSpeechFormatter::formatSemitones(float semitones, int decimals)
 {
     const float scale = std::pow(10.0f, static_cast<float>(decimals));
-    const float rounded = std::round(semitones * scale) / scale;
+    float rounded = std::round(semitones * scale) / scale;
+    if (rounded == 0.0f)
+        rounded = 0.0f; // Avoid "-0.0 st"
     const juce::String sign = rounded > 0.0f ? "+" : "";
     return sign + juce::String(rounded, decimals) + " st";
 }

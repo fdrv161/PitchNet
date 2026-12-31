@@ -101,7 +101,9 @@ PolyphonicSelectionBar::PolyphonicSelectionBar()
         if (!state.levelDb || (std::isnan(*state.levelDb) && !levelTouched))
             return kDiffer;
         // One decimal, signed like the cents: "+3.0 dB", "0.0 dB", "-6.5 dB".
-        const double rounded = std::round(value * 10.0) / 10.0;
+        double rounded = std::round(value * 10.0) / 10.0;
+        if (rounded == 0.0)
+            rounded = 0.0; // Avoid "-0.0 dB"
         return (rounded > 0.0 ? "+" : "") + juce::String(rounded, 1) + " dB";
     };
     levelBox.valueFromTextFunction = [this](const juce::String &text) {
@@ -177,12 +179,21 @@ void PolyphonicSelectionBar::setupBox(SliderBox &box)
 
 void PolyphonicSelectionBar::refreshLocalisedText()
 {
-    noteBox.setTitle(TR("tooltip.selection_note"));
-    centBox.setTitle(TR("tooltip.selection_cent"));
-    levelBox.setTitle(TR("tooltip.selection_level"));
-    noteBox.setTooltip(TR("tooltip.selection_note"));
-    centBox.setTooltip(TR("tooltip.selection_cent"));
-    levelBox.setTooltip(TR("tooltip.selection_level"));
+    // Tooltips start with a short label on line 1 followed by multi-sentence help;
+    // keep the accessible name concise and leave the full explanation as the tooltip.
+    auto shortTitle = [](const juce::String &tooltip) {
+        const auto firstLine = tooltip.upToFirstOccurrenceOf("\n", false, false).trim();
+        return firstLine.isNotEmpty() ? firstLine : tooltip;
+    };
+    const auto noteTip = TR("tooltip.selection_note");
+    const auto centTip = TR("tooltip.selection_cent");
+    const auto levelTip = TR("tooltip.selection_level");
+    noteBox.setTitle(shortTitle(noteTip));
+    centBox.setTitle(shortTitle(centTip));
+    levelBox.setTitle(shortTitle(levelTip));
+    noteBox.setTooltip(noteTip);
+    centBox.setTooltip(centTip);
+    levelBox.setTooltip(levelTip);
     resized();
 }
 
