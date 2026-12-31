@@ -1,5 +1,6 @@
 #include "../Source/UI/Accessibility/MusicalSpeechFormatter.h"
 #include "../Source/UI/Accessibility/PianoRollAccessibilityController.h"
+#include "../Source/UI/Accessibility/ScreenReaderAnnouncer.h"
 #include "../Source/UI/PianoRollComponent.h"
 #include "../Source/Undo/PitchUndoManager.h"
 #include "../Source/Utils/Localization.h"
@@ -10,6 +11,19 @@
 
 using AccessibilityUI::MusicalSpeechFormatter;
 using AccessibilityUI::PianoRollAccessibilityController;
+
+// Capture speech at the static library boundary without requiring a running screen reader.
+static juce::String lastAnnouncement;
+
+bool AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() noexcept
+{
+  return false;
+}
+
+void AccessibilityUI::ScreenReaderAnnouncer::announce(juce::Component&, const juce::String& message, bool)
+{
+  lastAnnouncement = message;
+}
 
 static void testMusicalSpeechFormatter()
 {
@@ -279,6 +293,72 @@ static void testMouseDownFlushAndPolySelectionGuard()
   }
 }
 
+static void testPositionGuardsAndLimits()
+{
+  Project empty, project;
+  auto& audio = project.getAudioData();
+  audio.sampleRate = SAMPLE_RATE;
+  audio.f0.assign(56, 440.0f);
+  audio.basePitch.assign(56, 69.0f);
+  audio.deltaPitch.assign(56, 0.0f);
+  audio.melSpectrogram.resize(56);
+  audio.segmentChunkRanges = {{5, 51}};
+  project.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  project.addNote(Note(5, 25, 69.0f));
+  project.addNote(Note(31, 51, 72.0f));
+  PitchUndoManager history;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setUndoManager(&history);
+  CHECK(roll.getAccessibilityController() != nullptr);
+  auto& controller = *roll.getAccessibilityController();
+  const juce::KeyPress enter(juce::KeyPress::returnKey);
+  const int coarse = juce::ModifierKeys::altModifier | juce::ModifierKeys::shiftModifier;
+  const juce::KeyPress later(juce::KeyPress::upKey, coarse, 0);
+  const juce::KeyPress earlier(juce::KeyPress::downKey, coarse, 0);
+  for (auto* current : {&empty, &project})
+  {
+    roll.setProject(current);
+    CHECK(controller.executeCommand(CommandIDs::a11yPropVibrato));
+    CHECK(controller.handleKeyPress(enter));
+    CHECK(lastAnnouncement == TR("param.no_selection"));
+    CHECK(controller.executeCommand(CommandIDs::a11yPropNoteDuration));
+    CHECK(controller.executeCommand(CommandIDs::a11yNextProperty));
+    CHECK(!controller.handleKeyPress(enter));
+    lastAnnouncement.clear();
+    CHECK(controller.handleKeyPress(later));
+    CHECK(lastAnnouncement == TR("param.no_selection"));
+    CHECK(!history.canUndo());
+  }
+
+  const auto checkLimit = [&](int index, const juce::KeyPress& key, int start)
+  {
+    auto& notes = project.getNotes();
+    notes[0].setSelected(index == 0);
+    notes[1].setSelected(index == 1);
+    const int otherStart = index == 0 ? 31 : 5;
+    CHECK(controller.handleKeyPress(key));
+    CHECK(notes[index].getStartFrame() == start && notes[index].getEndFrame() == start + 20);
+    lastAnnouncement.clear();
+    CHECK(controller.handleKeyPress(key));
+    CHECK(lastAnnouncement.endsWith(" (limit)"));
+    CHECK(notes[index].getStartFrame() == start && notes[index].getEndFrame() == start + 20);
+    CHECK(notes[1 - index].getStartFrame() == otherStart);
+    CHECK(notes[1 - index].getEndFrame() == otherStart + 20);
+    CHECK(history.undo());
+    CHECK(!history.canUndo());
+    CHECK(notes[index].getStartFrame() == (index == 0 ? 5 : 31));
+  };
+  checkLimit(0, earlier, 0);
+  checkLimit(0, later, 10); // Preserve one frame of rest before the next note.
+  checkLimit(1, later, 36);
+  roll.setProject(nullptr);
+  CHECK(!controller.handleKeyPress(later));
+  CHECK(controller.executeCommand(CommandIDs::a11yPropPitch));
+  CHECK(!controller.handleKeyPress(enter));
+  CHECK(!history.canUndo());
+}
+
 static void testStage2EditingParity()
 {
   auto& localization = Localization::getInstance();
@@ -291,6 +371,7 @@ static void testStage2EditingParity()
   localization.setLanguage("en");
 
   Project project;
+  project.setTimelineDisplayMode(TimelineDisplayMode::Time);
   project.setPitchReferenceHz(440);
   project.setDoubleClickSnapMode(DoubleClickSnapMode::PitchCenter);
   project.getAudioData().sampleRate = SAMPLE_RATE;
@@ -329,7 +410,7 @@ static void testStage2EditingParity()
   CHECK(!controller->handleKeyPress(enter));
   CHECK(controller->handleKeyPress(ctrlUp));
   const int delta = getNote().getStartFrame() - start;
-  CHECK(delta > 0);
+  CHECK(delta == 1);
   CHECK(getNote().getEndFrame() == end + delta);
   CHECK(controller->handleKeyPress(ctrlDown));
   CHECK(getNote().getStartFrame() == start);
@@ -340,6 +421,13 @@ static void testStage2EditingParity()
   undo();
   CHECK(getNote().getStartFrame() == start);
   CHECK(getNote().getEndFrame() == end);
+
+  CHECK(!history.canUndo() && history.canRedo());
+  CHECK(history.redo());
+  CHECK(getNote().getStartFrame() == 31 && getNote().getEndFrame() == 51);
+  CHECK(history.redo());
+  CHECK(getNote().getStartFrame() == 30 && getNote().getEndFrame() == 50);
+  CHECK(!history.canRedo() && getNote().isSelected());
 
   const auto checkToggle = [&](auto getter, auto off, auto on)
   {
@@ -356,8 +444,13 @@ static void testStage2EditingParity()
 
   getNote().setVibrato(0.0f);
   CHECK(controller->executeCommand(CommandIDs::a11yPropVibrato));
-  CHECK(!controller->handleKeyPress(
-      juce::KeyPress(juce::KeyPress::returnKey, juce::ModifierKeys::shiftModifier, 0)));
+  CHECK(!roll.keyPressed(enter)); // No screen reader.
+  for (int mod : {juce::ModifierKeys::shiftModifier, juce::ModifierKeys::ctrlModifier,
+                  juce::ModifierKeys::altModifier})
+    CHECK(!controller->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey, mod, 0)));
+  CHECK(controller->executeCommand(CommandIDs::a11yToggleBreathMode));
+  CHECK(!controller->handleKeyPress(enter));
+  CHECK(controller->executeCommand(CommandIDs::a11yToggleBreathMode));
   checkToggle(&Note::getVibrato, 0.0f, 1.0f);
 
   getNote().setPitchDrift(0.0f);
@@ -400,9 +493,14 @@ static void testStage2EditingParity()
   polyNote.startFrame = 20;
   polyNote.endFrame = 60;
   polyNote.active = true;
-  polyNote.f0.assign(40, 440.0f);
-  analysis->notes.push_back(std::move(polyNote));
-  analysis->masks.resize(1);
+  // A major with a slightly sharp root for the snap and chord editor tests.
+  for (float hz : {445.0f, 554.365f, 659.255f})
+  {
+    polyNote.id = static_cast<int>(analysis->notes.size());
+    polyNote.f0.assign(static_cast<size_t>(polyNote.numFrames()), hz);
+    analysis->notes.push_back(polyNote);
+  }
+  analysis->masks.resize(analysis->notes.size());
   auto take = std::make_shared<PolyphonicTake>();
   take->analysis = analysis;
   take->sourceRate = 44100.0;
@@ -415,12 +513,24 @@ static void testStage2EditingParity()
   polyProject.getAudioData().waveform.clear();
   polyProject.setPolyphonicTake(take);
   polyProject.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  polyProject.setDoubleClickSnapMode(DoubleClickSnapMode::PitchCenter);
+  PitchUndoManager polyHistory;
   PianoRollComponent polyRoll;
+  polyRoll.setUndoManager(&polyHistory);
   polyRoll.setSize(800, 400);
   polyRoll.setProject(&polyProject);
   auto* polyController = polyRoll.getAccessibilityController();
   CHECK(polyController != nullptr && polyRoll.isPolyphonicActive());
+  auto& layer = polyRoll.getPolyphonicLayer();
+  CHECK(polyController->executeCommand(CommandIDs::a11yPropPitch));
+  CHECK(polyController->handleKeyPress(enter));
+  CHECK(lastAnnouncement == TR("param.no_selection"));
+  CHECK(polyController->executeCommand(CommandIDs::a11yPropNoteDuration));
+  CHECK(polyController->executeCommand(CommandIDs::a11yNextProperty));
+  CHECK(polyController->handleKeyPress(ctrlDown));
+  CHECK(lastAnnouncement == TR("param.no_selection") && !polyHistory.canUndo());
   CHECK(polyController->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+  layer.select(0, false);
   const auto beforePoly = polyRoll.getPolyphonicLayer().getNoteInfo(0);
   CHECK(beforePoly.has_value());
 
@@ -433,15 +543,67 @@ static void testStage2EditingParity()
 
   CHECK(polyController->executeCommand(CommandIDs::a11yNextProperty));
   CHECK(polyController->handleKeyPress(ctrlUp));
-  const auto afterPos = polyRoll.getPolyphonicLayer().getNoteInfo(0);
-  CHECK(afterPos.has_value());
-  CHECK(afterPos->startSeconds > afterDur->startSeconds + 0.005);
-  CHECK(std::abs((afterPos->endSeconds - afterPos->startSeconds) -
-                 (afterDur->endSeconds - afterDur->startSeconds)) < 1.0e-4);
+  const auto checkPosition = [&](double offset)
+  {
+    const auto info = layer.getNoteInfo(0);
+    CHECK(info.has_value());
+    CHECK(std::abs(info->startSeconds - (0.20 + offset)) < 1.0e-8);
+    CHECK(std::abs(info->endSeconds - (afterDur->endSeconds + offset)) < 1.0e-8);
+    CHECK(std::abs(polyProject.getPolyphonicEdits().at(0).timeOffsetSeconds - offset) < 1.0e-8);
+  };
+  checkPosition(0.02);
+  CHECK(!polyController->handleKeyPress(enter));
+  CHECK(polyController->handleKeyPress(ctrlDown));
+  checkPosition(0.0);
+  CHECK(polyHistory.undo());
+  checkPosition(0.02);
+  CHECK(polyHistory.undo());
+  checkPosition(0.0);
+  CHECK(polyHistory.redo());
+  checkPosition(0.02);
+  CHECK(polyHistory.redo());
+  checkPosition(0.0);
+  CHECK(!polyHistory.canRedo());
 
-  // Enter quick-snap stays disabled in Polyphonic Note Assignment Mode.
-  polyRoll.setPolyphonicAssignmentMode(true);
+  const juce::KeyPress coarseDown(juce::KeyPress::downKey,
+      juce::ModifierKeys::altModifier | juce::ModifierKeys::shiftModifier, 0);
+  CHECK(polyController->handleKeyPress(coarseDown));
+  CHECK(polyController->handleKeyPress(coarseDown));
+  checkPosition(-0.20);
+  lastAnnouncement.clear();
+  CHECK(polyController->handleKeyPress(ctrlDown));
+  CHECK(lastAnnouncement.endsWith(" (limit)"));
+  checkPosition(-0.20);
+  CHECK(polyHistory.undo());
+  checkPosition(-0.10);
+  CHECK(polyHistory.undo());
+  checkPosition(0.0);
+
+  CHECK(polyController->executeCommand(CommandIDs::a11yPropAmplitude));
+  CHECK(!polyController->handleKeyPress(enter));
   CHECK(polyController->executeCommand(CommandIDs::a11yPropPitch));
+  CHECK(beforePoly->midi > 69.1f);
+  CHECK(polyController->handleKeyPress(enter));
+  CHECK(std::abs(layer.getNoteInfo(0)->midi - 69.0f) < 1.0e-4f);
+  CHECK(polyHistory.undo());
+  CHECK(layer.getNoteInfo(0)->midi == beforePoly->midi);
+
+  polyRoll.setChordTrackEnabled(true);
+  polyRoll.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+  polyRoll.setVisible(true);
+  CHECK(polyController->executeCommand(CommandIDs::a11yToggleChordMode));
+  CHECK(polyController->handleKeyPress(enter));
+  auto* editor = dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent());
+  CHECK(editor != nullptr && polyRoll.isParentOf(editor));
+  CHECK(editor->isVisible() && editor->getTitle() == TR("a11y.edit_chord_prompt"));
+  CHECK(!polyController->handleKeyPress(enter));
+  CHECK(!controller->handleKeyPress(enter));
+  CHECK(layer.getNoteInfo(0)->midi == beforePoly->midi);
+  editor->onEscapeKey();
+  CHECK(!editor->isVisible());
+  polyRoll.setPolyphonicAssignmentMode(true);
+  CHECK(!polyController->handleKeyPress(enter));
+  CHECK(polyController->executeCommand(CommandIDs::a11yToggleChordMode));
   CHECK(!polyController->handleKeyPress(enter));
 }
 
@@ -452,6 +614,8 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   project.getAudioData().f0.assign(100, 440.0f);
   project.getAudioData().basePitch.assign(100, 69.0f);
   project.getAudioData().deltaPitch.assign(100, 0.0f);
+  project.getAudioData().waveform.setSize(1, SAMPLE_RATE);
+  project.getAudioData().waveform.clear();
 
   project.addNote(Note(5, 25, 60.0f));   // C4 (in tune)
   project.addNote(Note(30, 50, 62.30f)); // D4 +30 cents (out of tune)
@@ -476,19 +640,38 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(handler->getTitle().isNotEmpty());
 
   // Ctrl+Home / Ctrl+End jump to first/last note
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::endKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[2].isSelected());
   const int previewsAtEnd = previewCount;
   // Repeating Right arrow on the last note stays silent (does not re-audition)
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(previewCount == previewsAtEnd);
 
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
 
   // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
   CHECK(controller->executeCommand(CommandIDs::a11yNextOutOfTuneNote));
   CHECK(project.getNotes()[1].isSelected());
+
+  const int altGr = juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier;
+  const int beforeArrows = previewCount;
+  for (int arrow : {juce::KeyPress::leftKey, juce::KeyPress::rightKey,
+                    juce::KeyPress::upKey, juce::KeyPress::downKey})
+  {
+    lastAnnouncement.clear();
+    CHECK(!controller->handleKeyPress(juce::KeyPress(arrow, altGr, 0)));
+    CHECK(project.getNotes()[1].isSelected() && previewCount == beforeArrows);
+    CHECK(lastAnnouncement.isEmpty());
+  }
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  roll.setCursorTime(0.1);
+  CHECK(controller->handleKeyPress(juce::KeyPress('9', altGr, ']')));
+  CHECK(std::abs(roll.getCursorTime() - 0.2) < 1.0e-6);
+  CHECK(controller->handleKeyPress(juce::KeyPress('8', altGr, '[')));
+  CHECK(std::abs(roll.getCursorTime() - 0.1) < 1.0e-6);
 
   // Chromatic shift up by +1 semitone bypassing scale snap
   CHECK(controller->executeCommand(CommandIDs::a11yNudgePitchUpChromatic));
@@ -519,6 +702,7 @@ int main()
   testLocalizationKeys();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
+  testPositionGuardsAndLimits();
   testStage2EditingParity();
   testEdgesChromaticOutOfTuneAndCursorSplit();
   std::cout << "AccessibilityTests: ALL PASSED\n";

@@ -962,6 +962,11 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
+    // Leave Ctrl+Alt shortcuts to the host, except brackets typed with AltGr.
+    const auto rawChar = key.getTextCharacter();
+    if (ctrl && alt && rawChar != '[' && rawChar != ']' && rawChar != '{' && rawChar != '}')
+        return false;
+
     // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
     if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
     {
@@ -985,6 +990,9 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     if (keyCode == juce::KeyPress::returnKey && !ctrl && !alt && !shift)
     {
         flushPendingCommit();
+        // The chord editor is unavailable during note assignment.
+        if (owner_.isPolyphonicAssignmentMode())
+            return false;
         if (chordNavigationMode_ && owner_.isChordLaneVisible())
             return activateFocusedChordEditor();
         if (!breathNavigationMode_)
@@ -1023,7 +1031,6 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     }
 
     // Bracket keys for playhead stepping
-    const juce::juce_wchar rawChar = key.getTextCharacter();
     if (rawChar == '[' || rawChar == '{')
     {
         flushPendingCommit();
@@ -2150,9 +2157,6 @@ bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
 
 bool PianoRollAccessibilityController::toggleOrActivateActiveProperty()
 {
-    if (owner_.isPolyphonicAssignmentMode())
-        return false;
-
     const auto mode = activeProperty_;
     if (mode == PropertyMode::Pitch || mode == PropertyMode::FinePitch)
         return quickSnapSelectedNotes();
