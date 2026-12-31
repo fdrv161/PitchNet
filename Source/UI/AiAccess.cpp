@@ -88,6 +88,19 @@ int AiAccessButton::getPreferredWidth() const
            + 12;
 }
 
+bool AiAccessButton::keyPressed(const juce::KeyPress& key)
+{
+    // With a screen reader active, consume unmodified Space so it toggles the button
+    // instead of leaking to Play/Pause.
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+        key.isKeyCode(juce::KeyPress::spaceKey) && !key.getModifiers().isAnyModifierKeyDown())
+    {
+        triggerClick();
+        return true;
+    }
+    return juce::Button::keyPressed(key);
+}
+
 void AiAccessButton::showMessage(const juce::String& text)
 {
     message = text;
@@ -302,8 +315,18 @@ bool AiAccessPanel::keyPressed(const juce::KeyPress& key)
     }
 
     const auto modifiers = key.getModifiers();
+    if (AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() &&
+        key.isKeyCode(juce::KeyPress::spaceKey) && !modifiers.isAnyModifierKeyDown())
+    {
+        // Activate the focused control inside the panel and consume Space so it does not trigger Play/Pause.
+        if (auto* btn = dynamic_cast<juce::Button*>(juce::Component::getCurrentlyFocusedComponent());
+            btn != nullptr && isParentOf(btn))
+            btn->triggerClick();
+        return true;
+    }
+
     if (key.isKeyCode(juce::KeyPress::tabKey) || key.isKeyCode(juce::KeyPress::F6Key) ||
-        key.isKeyCode(juce::KeyPress::returnKey) || key.isKeyCode(juce::KeyPress::spaceKey) ||
+        key.isKeyCode(juce::KeyPress::returnKey) ||
         modifiers.isCommandDown() || modifiers.isCtrlDown() || modifiers.isAltDown())
         return false;
 
