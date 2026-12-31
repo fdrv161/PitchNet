@@ -3444,22 +3444,19 @@ bool PianoRollAccessibilityController::adjustVocalTiming(bool moveStart,
     juce::String msg;
     if (moveStart && moveEnd)
         msg = formatProjectSeconds(startSec);
-    else if (moveStart)
-        msg = TR("a11y.timing_start_duration")
-                  .replace("{time}", formatProjectSeconds(startSec))
-                  .replace("{duration}", MusicalSpeechFormatter::formatDuration(endSec - startSec));
+    else if (!moveStart && activeProperty_ == PropertyMode::NoteDuration)
+        msg = MusicalSpeechFormatter::formatDuration(endSec - startSec);
     else
-        msg = TR("a11y.timing_end_duration")
-                  .replace("{time}", formatProjectSeconds(endSec))
-                  .replace("{duration}", MusicalSpeechFormatter::formatDuration(endSec - startSec));
+        msg = formatProjectSeconds(moveStart ? startSec : endSec);
 
     if (!changed)
         msg += " " + TR("a11y.limit");
-    else if (moveStart != moveEnd)
+    else if (moveStart != moveEnd && activeProperty_ != PropertyMode::NoteDuration)
     {
+        // Front-load the reference delta so rapid nudging speaks "+14 ms" / "in sync" first.
         if (const auto refHint = buildReferenceEdgeHint(startSec, endSec, primary->getAdjustedMidiNote(), moveStart);
             refHint.isNotEmpty())
-            msg += ", " + refHint;
+            msg = refHint + ", " + msg;
     }
     announce(msg);
     return true;
@@ -3694,8 +3691,7 @@ bool PianoRollAccessibilityController::adjustBreathGain(int direction, bool coar
         owner_.repaint();
     }
 
-    announce(TR("a11y.breath_gain")
-                 .replace("{gain}", MusicalSpeechFormatter::formatDecibels(newDb)));
+    announce(MusicalSpeechFormatter::formatDecibels(newDb));
     return true;
 }
 
@@ -3805,9 +3801,7 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
         changed = layer.shiftSelectionTimeSeconds(static_cast<double>(direction) * stepSec);
 
     owner_.repaint();
-    juce::String msg = mode == PropertyMode::NotePosition
-                           ? currentPropertyValueString(mode)
-                           : propertyName(mode) + " " + currentPropertyValueString(mode);
+    juce::String msg = currentPropertyValueString(mode);
     if (!changed)
         msg += " " + TR("a11y.limit");
     else if (mode == PropertyMode::NoteStart || mode == PropertyMode::NoteEnd)
@@ -3819,7 +3813,7 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
                 if (const auto refHint = buildReferenceEdgeHint(
                         info->startSeconds, info->endSeconds, info->midi, mode == PropertyMode::NoteStart);
                     refHint.isNotEmpty())
-                    msg += ", " + refHint;
+                    msg = refHint + ", " + msg;
             }
         }
     }

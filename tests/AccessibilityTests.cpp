@@ -1409,11 +1409,11 @@ static void testReferenceTimingAndSpeech()
   pin({{s, boundary, 69.0f}, {boundary, e + 0.5, 72.0f}});
   CHECK(controller->handleKeyPress(
       juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::ctrlModifier, 0)));
-  CHECK(speech.endsWith("+25 ms"));
+  CHECK(speech.startsWith("+25 ms, "));
   pin({{s, e - 0.06, 69.0f}, {e - 0.06, e + 0.5, 72.0f}});
   CHECK(controller->handleKeyPress(
       juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::ctrlModifier, 0)));
-  CHECK(speech.endsWith("+60 ms"));
+  CHECK(speech.startsWith("+60 ms, "));
 
   // Vocal timing is frame-quantized; offset the melody onset from the adjusted frame.
   project.getNotes().front().setStartFrame(40);
@@ -1422,7 +1422,7 @@ static void testReferenceTimingAndSpeech()
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::leftKey,
       juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier, 0)));
   CHECK(project.getNotes().front().getStartFrame() == 39);
-  CHECK(speech.endsWith("-50 ms"));
+  CHECK(speech.startsWith("-50 ms, "));
 }
 
 static void testReferenceVocalFragments()
