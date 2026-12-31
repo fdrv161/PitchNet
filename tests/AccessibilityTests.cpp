@@ -1406,6 +1406,7 @@ static void testReferenceTimingAndSpeech()
   CHECK(project.getNotes().size() == 1);
 
   const double boundary = framesToSeconds(85) - 0.025;
+  project.getNotes().front().setEndFrame(86);
   pin({{s, boundary, 69.0f}, {boundary, e + 0.5, 72.0f}});
   CHECK(controller->handleKeyPress(
       juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::ctrlModifier, 0)));
@@ -1423,6 +1424,27 @@ static void testReferenceTimingAndSpeech()
       juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::shiftModifier, 0)));
   CHECK(project.getNotes().front().getStartFrame() == 39);
   CHECK(speech.startsWith(TR("a11y.prop.note_start") + ", -50 ms, "));
+
+  // Selecting NoteDuration must not strip reference delta from direct Ctrl+Left/Right edge nudges.
+  CHECK(controller->executeCommand(CommandIDs::a11yPropNoteDuration));
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0)));
+  CHECK(speech.endsWith(" ms") && !speech.startsWith(TR("a11y.prop.note_end")));
+
+  project.getNotes().front().setEndFrame(86);
+  pin({{s, boundary, 69.0f}, {boundary, e + 0.5, 72.0f}});
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::leftKey, juce::ModifierKeys::ctrlModifier, 0)));
+  CHECK(speech.startsWith(TR("a11y.prop.note_end") + ", +25 ms, "));
+
+  // Navigating to another note and returning resets the remembered edge so Note end speaks again.
+  project.addNote(Note(100, 140, 72.0f));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::leftKey)));
+  pin({{s, e - 0.06, 69.0f}, {e - 0.06, e + 0.5, 72.0f}});
+  CHECK(controller->handleKeyPress(
+      juce::KeyPress(juce::KeyPress::rightKey, juce::ModifierKeys::ctrlModifier, 0)));
+  CHECK(speech.startsWith(TR("a11y.prop.note_end") + ", +60 ms, "));
 }
 
 static void testReferenceVocalFragments()

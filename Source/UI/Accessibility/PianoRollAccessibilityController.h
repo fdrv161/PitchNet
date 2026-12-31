@@ -150,7 +150,8 @@ private:
     bool toggleOrActivateActiveProperty();
     bool adjustVocalPitchSemitones(float deltaSemitones, bool fineCents, bool bypassScaleSnap = false);
     bool adjustPitchChromaticStep(int direction);
-    bool adjustVocalTiming(bool moveStart, bool moveEnd, int direction, bool coarse, bool bypassSnap);
+    bool adjustVocalTiming(bool moveStart, bool moveEnd, int direction, bool coarse, bool bypassSnap,
+                           bool speakDuration = false);
     bool adjustVocalTransform(PropertyMode mode, int direction, bool coarse, bool fine);
     bool adjustVocalGainOrSibilant(bool sibilant, int direction, bool coarse, bool fine);
     bool adjustBreathGain(int direction, bool coarse, bool fine);
@@ -200,6 +201,11 @@ private:
     enum class LastTimingEdge { None, Start, End };
     LastTimingEdge lastTimingEdge_ = LastTimingEdge::None;
     int lastTimingFocusId_ = -1;
+    void resetLastTimingEdge()
+    {
+        lastTimingEdge_ = LastTimingEdge::None;
+        lastTimingFocusId_ = -1;
+    }
 
     // Anchor & focus tracking (stored by chronological index / key, never raw Note*)
     int vocalAnchorIndex_ = -1;

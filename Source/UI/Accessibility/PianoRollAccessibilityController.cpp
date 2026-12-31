@@ -220,6 +220,7 @@ juce::String PianoRollAccessibilityController::announceAraClipSwitched(
 
 void PianoRollAccessibilityController::onProjectChanged()
 {
+    resetLastTimingEdge();
     focusedDrawingAnchorId_ = -1;
     stopTimer();
     pendingKind_ = PendingKind::None;
@@ -1780,6 +1781,7 @@ bool PianoRollAccessibilityController::focusAssignmentItem(int key)
 
 bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendSelection)
 {
+    resetLastTimingEdge();
     breathNavigationMode_ = false;
     focusedBreathKey_ = -1;
     auto* proj = owner_.getProject();
@@ -2026,6 +2028,7 @@ bool PianoRollAccessibilityController::navigateNotes(int direction, bool extendS
 
 bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
 {
+    resetLastTimingEdge();
     breathNavigationMode_ = false;
     focusedBreathKey_ = -1;
     auto* proj = owner_.getProject();
@@ -2101,6 +2104,7 @@ bool PianoRollAccessibilityController::navigateFirstOrLast(bool toLast)
 
 bool PianoRollAccessibilityController::navigateBreaths(int direction)
 {
+    resetLastTimingEdge();
     auto* proj = owner_.getProject();
     if (proj == nullptr)
         return false;
@@ -2229,6 +2233,7 @@ int PianoRollAccessibilityController::findChordIndexAtTime(double projectSeconds
 
 bool PianoRollAccessibilityController::navigateChords(int direction, bool jumpToEdge)
 {
+    resetLastTimingEdge();
     auto* proj = owner_.getProject();
     if (proj == nullptr || owner_.chordLane == nullptr)
         return false;
@@ -2628,6 +2633,7 @@ static bool skipVocalFragment(const Note& note, const AudioData& audioData)
 
 bool PianoRollAccessibilityController::navigateOutOfTuneNotes(int direction)
 {
+    resetLastTimingEdge();
     breathNavigationMode_ = false;
     focusedBreathKey_ = -1;
     auto* proj = owner_.getProject();
@@ -2973,6 +2979,7 @@ bool PianoRollAccessibilityController::navigatePolyphonicChordGroup(int directio
 
 bool PianoRollAccessibilityController::selectNoteAtPlayhead()
 {
+    resetLastTimingEdge();
     breathNavigationMode_ = false;
     focusedBreathKey_ = -1;
     auto* proj = owner_.getProject();
@@ -3113,6 +3120,7 @@ void PianoRollAccessibilityController::cycleProperty(int direction)
 
 void PianoRollAccessibilityController::setPropertyMode(PropertyMode mode, bool speak)
 {
+    resetLastTimingEdge();
     const auto props = availableProperties();
     if (std::find(props.begin(), props.end(), mode) == props.end())
     {
@@ -3171,7 +3179,7 @@ bool PianoRollAccessibilityController::adjustActiveProperty(int direction,
             return adjustVocalTiming(false, true, direction, coarse, fine);
 
         case PropertyMode::NoteDuration:
-            return adjustVocalTiming(false, true, direction, coarse, fine);
+            return adjustVocalTiming(false, true, direction, coarse, fine, true);
 
         case PropertyMode::NotePosition:
             return adjustVocalTiming(true, true, direction, coarse, fine);
@@ -3401,7 +3409,8 @@ bool PianoRollAccessibilityController::adjustVocalTiming(bool moveStart,
                                                          bool moveEnd,
                                                          int direction,
                                                          bool coarse,
-                                                         bool bypassSnap)
+                                                         bool bypassSnap,
+                                                         bool speakDuration)
 {
     auto* proj = owner_.getProject();
     if (proj == nullptr || owner_.timingHandler_ == nullptr)
@@ -3442,10 +3451,10 @@ bool PianoRollAccessibilityController::adjustVocalTiming(bool moveStart,
     ensureNoteVisibleInViewport(startSec, endSec, primary->getAdjustedMidiNote());
 
     juce::String msg;
-    const bool isEdgeAdjust = (moveStart != moveEnd) && (activeProperty_ != PropertyMode::NoteDuration);
+    const bool isEdgeAdjust = (moveStart != moveEnd) && !speakDuration;
     if (moveStart && moveEnd)
         msg = formatProjectSeconds(startSec);
-    else if (!moveStart && activeProperty_ == PropertyMode::NoteDuration)
+    else if (speakDuration)
         msg = MusicalSpeechFormatter::formatDuration(endSec - startSec);
     else
         msg = formatProjectSeconds(moveStart ? startSec : endSec);
@@ -4068,6 +4077,7 @@ bool PianoRollAccessibilityController::quickSnapSelectedNotes(bool valueOnly)
 
 bool PianoRollAccessibilityController::splitOrMergeSelectedNotes(bool merge)
 {
+    resetLastTimingEdge();
     if (owner_.hasUnappliedDrawing())
     {
         announce(TR("a11y.pitch_drawing_blocked_edit"));
@@ -4779,6 +4789,7 @@ juce::String PianoRollAccessibilityController::buildReferenceSummary(double note
 
 bool PianoRollAccessibilityController::navigateReferenceMismatch(int direction)
 {
+    resetLastTimingEdge();
     flushPendingCommit();
     breathNavigationMode_ = false;
     focusedBreathKey_ = -1;
