@@ -110,6 +110,8 @@ bool FourierFilterDialog::keyPressed(const juce::KeyPress& key)
     onOkClicked();
     return true;
   }
+  if (AccessibilityUI::handleAccessibleSpaceActivation(key, this))
+    return true;
   if (key.getKeyCode() == juce::KeyPress::tabKey)
     return false;
   const auto mods = key.getModifiers();

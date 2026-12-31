@@ -1,4 +1,5 @@
 #include "SettingsOverlay.h"
+#include "Accessibility/AccessibleControlHelpers.h"
 #include "../Utils/Localization.h"
 #include "../Utils/UI/Theme.h"
 
@@ -74,6 +75,8 @@ bool SettingsOverlay::keyPressed(const juce::KeyPress &key) {
     closeIfPossible();
     return true;
   }
+  if (AccessibilityUI::handleAccessibleSpaceActivation(key, this))
+    return true;
   if (key.getKeyCode() == juce::KeyPress::tabKey)
     return false;
   const auto mods = key.getModifiers();

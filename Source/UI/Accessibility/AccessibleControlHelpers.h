@@ -268,4 +268,38 @@ inline void restoreAccessibilityFocusAfterSliderEditor(juce::Slider& slider)
     });
 }
 
+/**
+ * With a screen reader active, lets unmodified Space activate focused buttons,
+ * toggles, and combo boxes (standard Windows/UIA behaviour) without leaking to
+ * Play/Pause or being swallowed by modal dialog keyPressed() guards.
+ */
+inline bool handleAccessibleSpaceActivation(const juce::KeyPress& key,
+                                            const juce::Component* scope = nullptr)
+{
+    if (!ScreenReaderAnnouncer::isScreenReaderActive() ||
+        !key.isKeyCode(juce::KeyPress::spaceKey) ||
+        key.getModifiers().isAnyModifierKeyDown())
+        return false;
+
+    auto* focused = juce::Component::getCurrentlyFocusedComponent();
+    if (focused == nullptr || dynamic_cast<juce::TextEditor*>(focused) != nullptr)
+        return false;
+    if (scope != nullptr && focused != scope && !scope->isParentOf(focused))
+        return false;
+
+    if (auto* button = dynamic_cast<juce::Button*>(focused))
+    {
+        if (button->isShowing() && button->isEnabled())
+            button->triggerClick();
+        return true;
+    }
+    if (auto* combo = dynamic_cast<juce::ComboBox*>(focused))
+    {
+        if (combo->isShowing() && combo->isEnabled())
+            combo->showPopup();
+        return true;
+    }
+    return false;
+}
+
 } // namespace AccessibilityUI

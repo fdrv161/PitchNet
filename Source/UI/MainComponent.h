@@ -589,6 +589,15 @@ private:
 #if JUCE_MAC
   juce::PopupMenu macExtraAppleMenuItems;
 #endif
+  struct AccessibleSpaceKeyListener final : public juce::KeyListener
+  {
+    std::function<bool(const juce::KeyPress &)> onKeyPressed;
+    bool keyPressed(const juce::KeyPress &key, juce::Component *) override
+    {
+      return onKeyPressed ? onKeyPressed(key) : false;
+    }
+  };
+  AccessibleSpaceKeyListener accessibleSpaceKeyListener;
   ToolbarComponent toolbar;
   WorkspaceComponent workspace;
   PianoRollComponent pianoRoll;
