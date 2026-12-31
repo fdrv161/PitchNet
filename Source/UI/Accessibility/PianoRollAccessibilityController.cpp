@@ -1017,6 +1017,17 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
+    // AltGr can produce brackets, but Ctrl+Alt arrows belong to other commands.
+    const auto rawChar = key.getTextCharacter();
+    if (rawChar == '[' || rawChar == '{' || rawChar == ']' || rawChar == '}')
+    {
+        flushPendingCommit();
+        return stepPlayhead(rawChar == '[' || rawChar == '{' ? -1 : 1,
+                            shift || rawChar == '{' || rawChar == '}');
+    }
+    if (ctrl && alt)
+        return false;
+
     // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
     if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
     {
@@ -1083,19 +1094,6 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
             return true;
         }
         return false;
-    }
-
-    // Bracket keys for playhead stepping
-    const juce::juce_wchar rawChar = key.getTextCharacter();
-    if (rawChar == '[' || rawChar == '{')
-    {
-        flushPendingCommit();
-        return stepPlayhead(-1, shift || rawChar == '{');
-    }
-    if (rawChar == ']' || rawChar == '}')
-    {
-        flushPendingCommit();
-        return stepPlayhead(1, shift || rawChar == '}');
     }
 
     return false;
@@ -1470,13 +1468,8 @@ void PianoRollAccessibilityController::onChordSegmentationChanged()
     ensureChordNavigationValid();
     if (!chordNavigationMode_ || owner_.chordLane == nullptr || focusedChordTime_ < 0.0)
         return;
+    // Keep the anchor across undo/redo, even when a wider span covers it.
     focusedChordIndex_ = findChordIndexAtTime(focusedChordTime_);
-    const auto& spans = owner_.chordLane->getChords(owner_.getChordGrid());
-    if (focusedChordIndex_ >= 0 && focusedChordIndex_ < static_cast<int>(spans.size()))
-    {
-        const auto& s = spans[static_cast<size_t>(focusedChordIndex_)];
-        focusedChordTime_ = 0.5 * (s.startSeconds + s.endSeconds);
-    }
 }
 
 bool PianoRollAccessibilityController::canEditChords() const
@@ -1643,7 +1636,9 @@ bool PianoRollAccessibilityController::splitOrMergeFocusedChord(bool merge)
     }
     focusedChordIndex_ = findChordIndexAtTime(anchorTime);
     const auto& focusedSpan = newSpans[static_cast<size_t>(focusedChordIndex_)];
-    focusedChordTime_ = 0.5 * (focusedSpan.startSeconds + focusedSpan.endSeconds);
+    // Undo must return to the original side of a merge.
+    focusedChordTime_ = merge ? 0.5 * (span.startSeconds + span.endSeconds)
+                              : 0.5 * (focusedSpan.startSeconds + focusedSpan.endSeconds);
     announce(describeChordSpan(focusedSpan,
                                merge ? TR("a11y.chord_merged") : TR("a11y.chord_split")));
     return true;
@@ -1719,7 +1714,9 @@ bool PianoRollAccessibilityController::adjustFocusedChordBoundary(bool editStart
         if (focusedChordIndex_ >= 0 && focusedChordIndex_ < static_cast<int>(updatedSpans.size()))
         {
             const auto& s = updatedSpans[static_cast<size_t>(focusedChordIndex_)];
-            focusedChordTime_ = 0.5 * (s.startSeconds + s.endSeconds);
+            // An expanded span's midpoint can fall in the next chord on undo.
+            focusedChordTime_ = 0.5 * (std::max(span.startSeconds, s.startSeconds) +
+                                       std::min(span.endSeconds, s.endSeconds));
         }
     }
     announce(formatProjectSeconds(clamped) + (hitLimit ? " " + TR("a11y.limit") : juce::String{}));
@@ -3828,7 +3825,11 @@ bool PianoRollAccessibilityController::openRestoreContextMenu()
             if (safeOwner != nullptr && safeOwner->getProject() == proj)
                 if (auto* controller = safeOwner->getAccessibilityController();
                     controller != nullptr && controller->chordNavigationMode_)
-                    controller->focusedChordIndex_ = controller->findChordIndexAtTime(anchor);
+                {
+                    // Restore and its history must use the same anchor.
+                    controller->focusedChordTime_ = anchor;
+                    controller->onChordSegmentationChanged();
+                }
         });
         return true;
     }

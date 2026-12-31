@@ -6103,7 +6103,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11yRestoreMenu:
         result.setInfo(TR("a11y.cmd.restore_menu"), TR("a11y.cmd.restore_menu"), a11yCat, 0);
         result.addDefaultKeypress(juce::KeyPress::F10Key, juce::ModifierKeys::shiftModifier);
-        result.setActive(a11yActive && project != nullptr);
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11yPrevProperty:
         result.setInfo(TR("a11y.cmd.prev_property"), TR("a11y.cmd.prev_property"), a11yCat, 0);
@@ -6163,17 +6163,17 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11yCorrectPitchMacro:
         result.setInfo(TR("a11y.cmd.correct_pitch_macro"), TR("a11y.cmd.correct_pitch_macro"), a11yCat, 0);
         result.addDefaultKeypress('q', juce::ModifierKeys::shiftModifier);
-        result.setActive(a11yActive && project != nullptr && !pianoRoll.isPolyphonicActive());
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11ySplitNote:
         result.setInfo(TR("a11y.cmd.split_note"), TR("a11y.cmd.split_note"), a11yCat, 0);
         result.addDefaultKeypress('k', juce::ModifierKeys::noModifiers);
-        result.setActive(a11yActive && project != nullptr);
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11yMergeNotes:
         result.setInfo(TR("a11y.cmd.merge_notes"), TR("a11y.cmd.merge_notes"), a11yCat, 0);
         result.addDefaultKeypress('k', juce::ModifierKeys::shiftModifier);
-        result.setActive(a11yActive && project != nullptr);
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11yResetProperty:
         result.setInfo(TR("a11y.cmd.reset_property"), TR("a11y.cmd.reset_property"), a11yCat, 0);
@@ -6193,7 +6193,7 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11yToggleChordMode:
         result.setInfo(TR("a11y.cmd.toggle_chord_mode"), TR("a11y.cmd.toggle_chord_mode"), a11yCat, 0);
         result.addDefaultKeypress('c', juce::ModifierKeys::noModifiers);
-        result.setActive(a11yActive && pianoRoll.isChordLaneVisible());
+        result.setActive(a11yActive);
         break;
       case CommandIDs::a11yPropPitch:
         result.setInfo(TR("a11y.cmd.select_property").replace("{property}", TR("param.pitch")),
@@ -6536,6 +6536,13 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
   case CommandIDs::a11yCompareReference:
   case CommandIDs::a11yNextChordGroup:
   case CommandIDs::a11yPrevChordGroup:
+  {
+    // Disabled JUCE shortcuts beep, so gate chord actions here instead.
+    const bool chordShortcut = info.commandID == CommandIDs::a11yToggleChordMode ||
+                               info.commandID == CommandIDs::a11ySplitNote ||
+                               info.commandID == CommandIDs::a11yMergeNotes ||
+                               info.commandID == CommandIDs::a11yRestoreMenu ||
+                               info.commandID == CommandIDs::a11yCorrectPitchMacro;
     if (auto *a11y = pianoRoll.getAccessibilityController();
         a11y != nullptr && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     {
@@ -6547,9 +6554,14 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
           focused == nullptr || focused == this || focused == getParentComponent();
       if (!pianoRollFocused)
         return true; // Ignore editor-only keys on toolbar/side panels without beeping
-      return a11y->executeCommand(info.commandID);
+      if (chordShortcut && (getProject() == nullptr ||
+                            (settingsOverlay != nullptr && settingsOverlay->isVisible()) ||
+                            (shortcutsOverlay != nullptr && shortcutsOverlay->isVisible())))
+        return true;
+      return a11y->executeCommand(info.commandID) || chordShortcut;
     }
     return false;
+  }
 
   default:
     return false;

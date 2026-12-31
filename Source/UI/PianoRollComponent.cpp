@@ -5458,7 +5458,8 @@ void PianoRollComponent::showChordLaneMenu(std::function<void()> onChanged)
                          return;
                        if (result == 1 && safeThis->project == originalProject &&
                            safeThis->isChordLaneVisible() && !safeThis->chordLane->showsHostChords() &&
-                           !safeThis->isPolyphonicAssignmentMode() &&
+                           // Assignment mode blocks keyboard edits, not the existing mouse menu.
+                           (!onChanged || !safeThis->isPolyphonicAssignmentMode()) &&
                            safeThis->chordLane->isSegmentedByUser())
                        {
                          safeThis->setChordSegmentation({}, TR("chord_track.detect_again"));

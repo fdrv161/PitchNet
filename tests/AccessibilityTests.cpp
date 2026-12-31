@@ -349,14 +349,24 @@ static void testChordLaneAccessibility()
   const auto chordSpeech = [](const juce::String& format, const juce::String& time) {
     return format.replace("{chord}", "C").replace("{time}", time);
   };
-  const auto undo = [&](const juce::String& name) {
-    CHECK(history.canUndo());
-    CHECK(history.getUndoName() == name);
+  const auto item = TR("a11y.chord_item");
+  const auto undo = [&](const juce::String& name, const char* before = "00:00.000",
+                        const char* after = "00:00.000") {
+    const auto edited = project.getChordBoundaries();
+    CHECK(controller->getFocusSummaryString() == chordSpeech(item, after));
+    CHECK(history.canUndo() && history.getUndoName() == name);
+    CHECK(!history.undo()); // No audio resynthesis for chord edits.
+    CHECK(project.getChordBoundaries() == original);
+    CHECK(controller->getFocusSummaryString() == chordSpeech(item, before));
+    CHECK(!history.canUndo() && history.canRedo());
+    CHECK(!history.redo());
+    CHECK(project.getChordBoundaries() == edited);
+    CHECK(controller->getFocusSummaryString() == chordSpeech(item, after));
+    CHECK(history.canUndo() && !history.canRedo());
     history.undo();
     CHECK(project.getChordBoundaries() == original);
-    CHECK(!history.canUndo());
+    CHECK(controller->getFocusSummaryString() == chordSpeech(item, before));
   };
-  const auto item = TR("a11y.chord_item");
   const int left = juce::KeyPress::leftKey, right = juce::KeyPress::rightKey;
   const int ctrl = juce::ModifierKeys::ctrlModifier;
   const int ctrlShift = ctrl | juce::ModifierKeys::shiftModifier;
@@ -366,20 +376,48 @@ static void testChordLaneAccessibility()
   press(right);
   expectSpeech(chordSpeech(item, "00:00.000"));
   CHECK(previewRequests == 1 && lastPreviewStart == 0 && lastPreviewEnd > 0);
-  // Note-editing keys and commands do not leak through to underlying polyphonic notes while in chord mode
+  const int ctrlAlt = ctrl | juce::ModifierKeys::altModifier;
+  speech.clear();
+  for (int key : {left, right, juce::KeyPress::upKey, juce::KeyPress::downKey})
+    CHECK(!controller->handleKeyPress(juce::KeyPress(key, ctrlAlt, 0)));
+  CHECK(speech.empty() && previewRequests == 1);
+  roll.setCursorTime(0.20);
+  CHECK(controller->handleKeyPress(juce::KeyPress('9', ctrlAlt, ']')));
+  CHECK(std::abs(roll.getCursorTime() - 0.30) < 1.0e-6);
+  CHECK(controller->handleKeyPress(juce::KeyPress('8', ctrlAlt, '[')));
+  CHECK(std::abs(roll.getCursorTime() - 0.20) < 1.0e-6);
+  CHECK(controller->getFocusSummaryString() == chordSpeech(item, "00:00.000"));
+
+  command(CommandIDs::a11yToggleChordMode);
+  press(right);
+  const auto selected = roll.getPolyphonicLayer().getSelection();
+  CHECK(selected.size() == 1);
+  command(CommandIDs::a11yToggleChordMode);
+  press(right);
+  const auto edits = project.getPolyphonicEdits();
+  for (auto property : {CommandIDs::a11yPropFormant, CommandIDs::a11yPropVibrato, CommandIDs::a11yPropPitch})
+  {
+    command(property);
+    press(juce::KeyPress::downKey, ctrlShift);
+    expectSpeech(TR("a11y.chord_mode_blocked_edit"));
+  }
   press(juce::KeyPress::upKey, ctrl);
   expectSpeech(TR("a11y.chord_mode_blocked_edit"));
   press(juce::KeyPress::downKey, juce::ModifierKeys::altModifier | juce::ModifierKeys::shiftModifier);
   expectSpeech(TR("a11y.chord_mode_blocked_edit"));
   press(juce::KeyPress::deleteKey);
   expectSpeech(TR("a11y.chord_mode_blocked_edit"));
-  for (auto blocked : {CommandIDs::a11ySnapPitch, CommandIDs::a11yResetProperty,
+  for (auto blocked : {CommandIDs::a11yCorrectPitchMacro, CommandIDs::a11ySnapPitch, CommandIDs::a11yResetProperty,
                        CommandIDs::a11yResetAllEdits, CommandIDs::a11yNudgePitchUpChromatic,
                        CommandIDs::a11yNudgePitchDownChromatic})
   {
     command(blocked);
     expectSpeech(TR("a11y.chord_mode_blocked_edit"));
   }
+  controller->flushPendingCommit();
+  CHECK(roll.getPolyphonicLayer().getSelection() == selected);
+  CHECK(project.getPolyphonicEdits() == edits);
+  CHECK(project.getChordBoundaries() == original);
   CHECK(!history.canUndo());
   // P auditions the full focused chord span
   const int previewsBeforeAudition = previewRequests;
@@ -404,17 +442,20 @@ static void testChordLaneAccessibility()
   command(CommandIDs::a11ySplitNote);
   CHECK(project.getChordBoundaries() == (std::vector<double>{0.0, 0.10, 0.30, 0.38, 0.80}));
   expectSpeech(chordSpeech(TR("a11y.chord_split"), "00:00.100"));
-  CHECK(controller->getFocusSummaryString() == chordSpeech(item, "00:00.100"));
-  undo(TR("chord_track.split"));
-  // Undo restores focusedChordIndex_ back onto the first chord rather than stranding it on chord 1.
-  CHECK(controller->getFocusSummaryString() == chordSpeech(item, "00:00.000"));
+  undo(TR("chord_track.split"), "00:00.000", "00:00.100");
+
+  // A split past the original midpoint exposes focus drift on redo.
+  roll.setCursorTime(0.22);
+  command(CommandIDs::a11ySplitNote);
+  CHECK(project.getChordBoundaries() == (std::vector<double>{0.0, 0.22, 0.30, 0.38, 0.80}));
+  undo(TR("chord_track.split"), "00:00.000", "00:00.220");
 
   press(juce::KeyPress::homeKey, ctrl);
   roll.setCursorTime(0.80);
   command(CommandIDs::a11ySplitNote);
   CHECK(project.getChordBoundaries() == (std::vector<double>{0.0, 0.15, 0.30, 0.38, 0.80}));
   expectSpeech(chordSpeech(TR("a11y.chord_split"), "00:00.150"));
-  undo(TR("chord_track.split"));
+  undo(TR("chord_track.split"), "00:00.000", "00:00.150");
 
   press(juce::KeyPress::homeKey, ctrl);
   command(CommandIDs::a11yMergeNotes);
@@ -425,7 +466,7 @@ static void testChordLaneAccessibility()
   command(CommandIDs::a11yMergeNotes);
   CHECK(project.getChordBoundaries() == (std::vector<double>{0.0, 0.38, 0.80}));
   CHECK(controller->getFocusSummaryString() == chordSpeech(item, "00:00.000"));
-  undo(TR("chord_track.merge"));
+  undo(TR("chord_track.merge"), "00:00.300");
 
   // Moving shared boundary right clamps so the next chord [0.30, 0.38] keeps at least 50 ms.
   press(juce::KeyPress::homeKey, ctrl);
@@ -441,20 +482,43 @@ static void testChordLaneAccessibility()
   press(left, ctrlShift);
   CHECK(std::abs(project.getChordBoundaries()[2] - 0.35) < 1.0e-6);
   expectSpeech("00:00.350 " + TR("a11y.limit"));
-  undo(TR("chord_track.resize"));
+  undo(TR("chord_track.resize"), "00:00.380", "00:00.350");
   press(right, ctrlShift);
   CHECK(std::abs(project.getChordBoundaries()[2] - 0.43) < 1.0e-6);
   expectSpeech("00:00.430");
-  undo(TR("chord_track.resize"));
+  undo(TR("chord_track.resize"), "00:00.380", "00:00.430");
   press(left);
   press(left, ctrl);
   CHECK(std::abs(project.getChordBoundaries()[2] - original[1] - 0.05) < 1.0e-6);
   expectSpeech("00:00.350 " + TR("a11y.limit"));
-  undo(TR("chord_track.resize"));
+  undo(TR("chord_track.resize"), "00:00.300", "00:00.300");
   press(right, ctrlShift);
   CHECK(std::abs(original[2] - project.getChordBoundaries()[1] - 0.05) < 1.0e-6);
   expectSpeech("00:00.330 " + TR("a11y.limit"));
-  undo(TR("chord_track.resize"));
+  undo(TR("chord_track.resize"), "00:00.300", "00:00.330");
+
+  CHECK(juce::Component::getCurrentlyModalComponent() == nullptr);
+  command(CommandIDs::a11yRestoreMenu);
+  auto* menu = juce::Component::getCurrentlyModalComponent();
+  CHECK(menu != nullptr);
+  menu->exitModalState(1); // Select Detect Again through the asynchronous menu callback.
+  for (int i = 0; i < 50 && !history.canUndo(); ++i)
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(10);
+  CHECK(project.getChordBoundaries().empty());
+  undo(TR("chord_track.detect_again"), "00:00.300");
+
+  // Doubling a minimum-length chord moves its midpoint onto the old end.
+  project.setChordBoundaries({0.0, 0.05, 0.30});
+  press(juce::KeyPress::homeKey, ctrl);
+  press(right, ctrl);
+  CHECK(project.getChordBoundaries() == (std::vector<double>{0.0, 0.10, 0.30}));
+  history.undo();
+  CHECK(project.getChordBoundaries() == (std::vector<double>{0.0, 0.05, 0.30}));
+  CHECK(controller->getFocusSummaryString() == chordSpeech(item, "00:00.000"));
+  history.redo();
+  CHECK(project.getChordBoundaries() == (std::vector<double>{0.0, 0.10, 0.30}));
+  CHECK(controller->getFocusSummaryString() == chordSpeech(item, "00:00.000"));
+  history.undo();
 
   project.setChordBoundaries({0.0, 0.03});
   command(CommandIDs::a11ySplitNote);
@@ -492,10 +556,46 @@ static void testChordLaneAccessibility()
 
   roll.setChordTrackEnabled(false);
   CHECK(!roll.isChordLaneVisible());
-  CHECK(controller->getFocusSummaryString() != chordSpeech(item, "00:00.000"));
+  press(right);
+  CHECK(roll.getPolyphonicLayer().getSelection().size() == 1);
+  const auto firstNote = roll.getPolyphonicLayer().getSelection();
   roll.setChordTrackEnabled(true);
   command(CommandIDs::a11yToggleChordMode);
   expectSpeech(TR("a11y.chord_mode_on"));
+  command(CommandIDs::a11yToggleChordMode);
+  expectSpeech(TR("a11y.chord_mode_off"));
+  press(right);
+  CHECK(roll.getPolyphonicLayer().getSelection().size() == 1);
+  CHECK(roll.getPolyphonicLayer().getSelection() != firstNote);
+
+  roll.setHostChords({});
+  roll.setChordTrackHostOnly(false);
+  command(CommandIDs::a11yToggleChordMode);
+  press(juce::KeyPress::endKey, ctrl);
+  roll.setProject(nullptr);
+  CHECK(controller->getFocusSummaryString() == TR("a11y.no_audio"));
+  press(right);
+  expectSpeech(TR("a11y.no_audio"));
+  CHECK(!controller->executeCommand(CommandIDs::a11yToggleChordMode));
+
+  Project empty;
+  auto silentTake = std::make_shared<PolyphonicTake>();
+  silentTake->analysis = std::make_shared<polyphonic::Analysis>();
+  empty.setPolyphonicTake(silentTake);
+  roll.setProject(&empty);
+  CHECK(roll.isChordLaneVisible());
+  command(CommandIDs::a11yToggleChordMode);
+  expectSpeech(TR("a11y.chord_mode_on"));
+  press(right);
+  expectSpeech(TR("a11y.no_chords"));
+  press(left, ctrl);
+  expectSpeech(TR("a11y.no_chords"));
+  command(CommandIDs::a11ySplitNote);
+  expectSpeech(TR("a11y.no_chords"));
+  CHECK(empty.getChordBoundaries().empty() && !history.canUndo());
+  roll.setProject(&project);
+  press(right);
+  CHECK(roll.getPolyphonicLayer().getSelection() == selected);
 }
 
 static void testEdgesChromaticOutOfTuneAndCursorSplit()
@@ -529,14 +629,15 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(handler->getTitle().isNotEmpty());
 
   // Ctrl+Home / Ctrl+End jump to first/last note
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  const auto ctrl = juce::ModifierKeys::ctrlModifier;
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey, ctrl, 0)));
   CHECK(project.getNotes()[2].isSelected());
   const int previewsAtEnd = previewCount;
   // Repeating Right arrow on the last note stays silent (does not re-audition)
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(previewCount == previewsAtEnd);
 
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey, ctrl, 0)));
   CHECK(project.getNotes()[0].isSelected());
 
   // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
