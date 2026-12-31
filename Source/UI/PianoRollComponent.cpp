@@ -3532,6 +3532,9 @@ void PianoRollComponent::setProject(Project *proj)
     pitchDrawingHandler_->cancel();
   liveTimelineEndSeconds = 0.0;
   liveRecordingSampleRate = 0.0;
+  // Assignment gestures belong to the previous polyphonic take.
+  if (polyphonicLayer->isAssignmentMode() && (proj != project || !proj || !proj->isPolyphonic()))
+    polyphonicLayer->setAssignmentMode(false);
   project = proj;
   if (accessibilityController)
     accessibilityController->onProjectChanged();

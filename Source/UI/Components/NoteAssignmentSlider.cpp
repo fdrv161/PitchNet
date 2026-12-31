@@ -117,6 +117,9 @@ std::unique_ptr<juce::AccessibilityHandler> NoteAssignmentSlider::Proxy::createA
 
 bool NoteAssignmentSlider::Proxy::keyPressed(const juce::KeyPress &key)
 {
+  // Tab focus alone must not capture transport or navigation keys.
+  if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
+    return false;
   const auto mods = key.getModifiers();
   if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown())
     return false;

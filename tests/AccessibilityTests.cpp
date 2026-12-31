@@ -4,6 +4,8 @@
 #include "../Source/Undo/PitchUndoManager.h"
 #include "../Source/Utils/Localization.h"
 #include "../Source/UI/Components/NoteAssignmentSlider.h"
+#include "../Source/UI/Accessibility/ScreenReaderAnnouncer.h"
+#include "../Source/Models/PolyphonicAssignment.h"
 #include "TestAssert.h"
 
 #include <cmath>
@@ -11,6 +13,21 @@
 
 using AccessibilityUI::MusicalSpeechFormatter;
 using AccessibilityUI::PianoRollAccessibilityController;
+
+// Supply the announcer at link time instead of loading the platform backend from pitchnet_ui.
+static bool readerActive = false;
+static juce::String lastSpeech;
+
+bool AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() noexcept
+{
+  return readerActive;
+}
+
+void AccessibilityUI::ScreenReaderAnnouncer::announce(juce::Component&, const juce::String& text, bool)
+{
+  if (readerActive)
+    lastSpeech = text;
+}
 
 static void testMusicalSpeechFormatter()
 {
@@ -311,14 +328,14 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(handler->getTitle().isNotEmpty());
 
   // Ctrl+Home / Ctrl+End jump to first/last note
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey)));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::endKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[2].isSelected());
   const int previewsAtEnd = previewCount;
   // Repeating Right arrow on the last note stays silent (does not re-audition)
   CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
   CHECK(previewCount == previewsAtEnd);
 
-  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey)));
+  CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
   CHECK(project.getNotes()[0].isSelected());
 
   // Jump to next out-of-tune note -> should select note #1 (D4 +30 cents)
@@ -347,7 +364,7 @@ static void testEdgesChromaticOutOfTuneAndCursorSplit()
   CHECK(controller->executeCommand(CommandIDs::a11yCompareReference));
 }
 
-static void testPolyphonicAssignmentAccessibility()
+static void testAssignmentSlider()
 {
   using K = juce::KeyPress;
   NoteAssignmentSlider slider;
@@ -368,6 +385,15 @@ static void testPolyphonicAssignmentAccessibility()
   slider.onBallDragging = [&](float) { ++previews; };
   slider.onBallChanged = [&](float) { ++commits; };
   slider.onBracketChanged = [&](float) { ++brackets; };
+  const float initialBracket = slider.getBracket();
+  for (auto* proxy : {ball, bracket})
+    for (int code : {K::spaceKey, K::homeKey, K::endKey, K::rightKey, K::pageDownKey, K::backspaceKey})
+      CHECK(!proxy->keyPressed(K(code)));
+  slider.flushPendingBallCommit();
+  CHECK(slider.getBall() == 0.5f && slider.getBracket() == initialBracket);
+  CHECK(previews == 0 && commits == 0 && brackets == 0);
+
+  const juce::ScopedValueSetter<bool> reader(readerActive, true);
   CHECK(ball->keyPressed(K(K::rightKey)) && slider.getBall() < 0.5f);
   CHECK(previews == 1 && commits == 0);
   CHECK(ball->keyPressed(K(K::homeKey)) && slider.getBall() > 0.99f);
@@ -394,7 +420,10 @@ static void testPolyphonicAssignmentAccessibility()
   CHECK(bracket->keyPressed(K(K::endKey)) && slider.getBracket() == 0.0f);
   CHECK(bracket->keyPressed(K(K::backspaceKey)) && std::abs(slider.getBracket() - 0.05f) < 0.001f);
   slider.removeFromDesktop();
+}
 
+static void prepareAssignmentProject(Project& project, bool empty = false)
+{
   auto analysis = std::make_shared<polyphonic::Analysis>();
   analysis->params.sampleRate = 44100.0;
   analysis->params.hop = 512;
@@ -412,16 +441,24 @@ static void testPolyphonicAssignmentAccessibility()
   candidate.active = false;
   candidate.probability = 0.2f;
   candidate.f0.assign(note.f0.size(), 440.0f);
-  analysis->notes = {note, candidate};
-  analysis->masks.resize(2);
+  polyphonicassignment::setThreshold(analysis->params, 0.5f);
+  if (!empty)
+    analysis->notes = {note, candidate};
+  analysis->masks.resize(analysis->notes.size());
   auto take = std::make_shared<PolyphonicTake>();
   take->analysis = analysis;
   take->sourceRate = 44100.0;
   take->source.setSize(1, 80 * 512);
   take->source.clear();
-  Project project;
   project.getAudioData().sampleRate = 44100;
   project.setPolyphonicTake(take);
+}
+
+static void testPolyphonicAssignmentAccessibility()
+{
+  using K = juce::KeyPress;
+  Project project;
+  prepareAssignmentProject(project);
   PianoRollComponent roll;
   roll.setSize(800, 400);
   roll.setProject(&project);
@@ -484,6 +521,165 @@ static void testPolyphonicAssignmentAccessibility()
   CHECK(controller->executeCommand(CommandIDs::a11ySplitNote));
 }
 
+static void testAssignmentHistory()
+{
+  using K = juce::KeyPress;
+  Project project;
+  prepareAssignmentProject(project);
+  PitchUndoManager history;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+  roll.setPolyphonicAssignmentMode(true);
+  auto& layer = roll.getPolyphonicLayer();
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller && controller->handleKeyPress(K(K::endKey, juce::ModifierKeys::ctrlModifier, 0)));
+  int heard = -1;
+  roll.onAssignmentKeyAuditionRequested = [&](int key) { heard = key; };
+  const auto checkState = [&](bool first, bool second, float threshold) {
+    const auto& notes = project.getPolyphonicTake()->analysis->notes;
+    CHECK(notes.size() == 2 && notes[0].active == first && notes[1].active == second);
+    CHECK(polyphonicassignment::thresholdOf(project) == threshold);
+    if (roll.isPolyphonicAssignmentMode())
+    {
+      const auto summary = controller->getFocusSummaryString();
+      CHECK(summary.contains("A4") && summary.contains("Candidate") == !second);
+      heard = -1;
+      CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && heard == 1);
+      if (!second)
+        CHECK(layer.getSelection().empty());
+    }
+    else
+    {
+      CHECK(!layer.getToneAuditionForKey(1));
+      CHECK(layer.getNoteInfo(1).has_value() == second);
+      CHECK(!controller->getFocusSummaryString().contains("Candidate"));
+    }
+  };
+  checkState(true, false, 0.5f);
+  for (bool activate : {true, false})
+  {
+    CHECK(controller->handleKeyPress(K(K::returnKey)));
+    checkState(true, activate, 0.5f);
+    CHECK(history.canUndo());
+    history.undo();
+    checkState(true, !activate, 0.5f);
+    CHECK(history.canRedo());
+    history.redo();
+    checkState(true, activate, 0.5f);
+  }
+
+  // Reassignment swaps both notes; the audition target stays on the upper pitch.
+  CHECK(controller->handleKeyPress(K(K::homeKey, juce::ModifierKeys::ctrlModifier, 0)));
+  CHECK(controller->handleKeyPress(K(K::upKey, juce::ModifierKeys::ctrlModifier, 0)));
+  checkState(false, true, 0.5f);
+  history.undo();
+  checkState(true, false, 0.5f);
+  history.redo();
+  checkState(false, true, 0.5f);
+  history.undo();
+  checkState(true, false, 0.5f);
+
+  layer.setThresholdPreview(0.1f);
+  checkState(true, false, 0.5f);
+  layer.commitThreshold(0.1f);
+  checkState(true, true, 0.1f);
+  history.undo();
+  checkState(true, false, 0.5f);
+  history.redo();
+  checkState(true, true, 0.1f);
+  roll.setPolyphonicAssignmentMode(false);
+  history.undo();
+  CHECK(!roll.isPolyphonicAssignmentMode());
+  checkState(true, false, 0.5f);
+  history.redo();
+  CHECK(!roll.isPolyphonicAssignmentMode());
+  checkState(true, true, 0.1f);
+}
+
+static void testAssignmentRoutingAndProjectSwitches()
+{
+  using K = juce::KeyPress;
+  using M = juce::ModifierKeys;
+  const juce::ScopedValueSetter<bool> reader(readerActive, true);
+  Project project, empty, vocal;
+  prepareAssignmentProject(project);
+  prepareAssignmentProject(empty, true);
+  vocal.addNote(Note(5, 25, 60.0f));
+  PitchUndoManager history;
+  PianoRollComponent roll;
+  roll.setSize(800, 400);
+  roll.setProject(&project);
+  roll.setUndoManager(&history);
+  roll.setPolyphonicAssignmentMode(true);
+  auto& layer = roll.getPolyphonicLayer();
+  auto* controller = roll.getAccessibilityController();
+  CHECK(controller && controller->handleKeyPress(K(K::rightKey)));
+  const auto before = layer.getNoteInfo(0);
+  CHECK(before && layer.getSelection().count(0));
+  const int ctrlAlt = M::ctrlModifier | M::altModifier;
+  lastSpeech.clear();
+  for (int arrow : {K::rightKey, K::leftKey, K::upKey, K::downKey})
+  {
+    CHECK(!controller->handleKeyPress(K(arrow, ctrlAlt, 0)));
+    CHECK(layer.getSelection().count(0) && lastSpeech.isEmpty());
+  }
+  roll.setTimelineDisplayMode(TimelineDisplayMode::Time);
+  roll.setCursorTime(0.0);
+  CHECK(controller->handleKeyPress(K('9', ctrlAlt, ']')));
+  CHECK(std::abs(roll.getCursorTime() - 0.1) < 1.0e-6);
+  CHECK(controller->handleKeyPress(K('8', ctrlAlt, '[')));
+  CHECK(std::abs(roll.getCursorTime()) < 1.0e-6);
+
+  const auto checkBlocked = [&] {
+    CHECK(lastSpeech == TR("a11y.leave_assignment_mode"));
+    lastSpeech.clear();
+    controller->flushPendingCommit();
+    const auto after = layer.getNoteInfo(0);
+    CHECK(after && after->midi == before->midi && after->gainDb == before->gainDb);
+    CHECK(after->startSeconds == before->startSeconds && after->endSeconds == before->endSeconds);
+    CHECK(project.getPolyphonicEdits().empty() && !history.canUndo());
+  };
+  for (auto command : {CommandIDs::a11yNudgePitchUpChromatic, CommandIDs::a11ySnapPitch,
+                       CommandIDs::a11yCorrectPitchMacro, CommandIDs::a11yResetProperty,
+                       CommandIDs::a11yResetAllEdits})
+  {
+    CHECK(controller->executeCommand(command));
+    checkBlocked();
+  }
+  CHECK(controller->executeCommand(CommandIDs::a11yPropAmplitude));
+  CHECK(controller->handleKeyPress(K(K::upKey, M::altModifier | M::shiftModifier, 0)));
+  checkBlocked();
+  CHECK(controller->handleKeyPress(K(K::rightKey, M::ctrlModifier, 0)));
+  checkBlocked();
+  CHECK(controller->handleKeyPress(K(K::leftKey, M::ctrlModifier | M::shiftModifier, 0)));
+  checkBlocked();
+  CHECK(controller->handleKeyPress(K(K::rightKey)));
+  CHECK(controller->getFocusSummaryString().contains("Candidate"));
+  CHECK(controller->executeCommand(CommandIDs::a11yNudgePitchDownChromatic));
+  checkBlocked();
+
+  roll.setProject(nullptr);
+  CHECK(!roll.isPolyphonicAssignmentMode() && !layer.getNoteInfo(1));
+  CHECK(controller->getFocusSummaryString() == TR("a11y.no_audio"));
+  CHECK(!controller->handleKeyPress(K(K::returnKey)));
+  roll.setProject(&empty);
+  roll.setPolyphonicAssignmentMode(true);
+  CHECK(roll.isPolyphonicActive() && layer.getOrderedNotesForNavigation().empty());
+  CHECK(controller->handleKeyPress(K(K::rightKey)) && lastSpeech == TR("a11y.no_notes"));
+  CHECK(controller->handleKeyPress(K(K::returnKey)) && lastSpeech == TR("param.no_selection"));
+  CHECK(controller->executeCommand(CommandIDs::a11yPreviewNote) && lastSpeech == TR("a11y.no_notes"));
+  CHECK(!history.canUndo() && layer.getSelection().empty());
+  roll.setProject(&project);
+  roll.setPolyphonicAssignmentMode(true);
+  CHECK(controller->handleKeyPress(K(K::rightKey)) && layer.getSelection().count(0));
+  roll.setProject(&vocal);
+  CHECK(!roll.isPolyphonicAssignmentMode() && layer.getSelection().empty());
+  CHECK(controller->handleKeyPress(K(K::rightKey)) && vocal.getNotes()[0].isSelected());
+  CHECK(controller->getFocusSummaryString().contains("C4"));
+}
+
 int main()
 {
   juce::ScopedJuceInitialiser_GUI gui;
@@ -491,7 +687,10 @@ int main()
   testLocalizationKeys();
   testControllerNavigationCoalescingAndUndo();
   testMouseDownFlushAndPolySelectionGuard();
+  testAssignmentSlider();
   testPolyphonicAssignmentAccessibility();
+  testAssignmentHistory();
+  testAssignmentRoutingAndProjectSwitches();
   testEdgesChromaticOutOfTuneAndCursorSplit();
   std::cout << "AccessibilityTests: ALL PASSED\n";
   return 0;

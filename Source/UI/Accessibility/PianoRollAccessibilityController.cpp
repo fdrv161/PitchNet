@@ -746,6 +746,15 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
     if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr)
         return false;
 
+    // Assignment edits detection, not the hidden performance edits.
+    if (owner_.isPolyphonicAssignmentMode() &&
+        (commandID == CommandIDs::a11ySnapPitch || commandID == CommandIDs::a11yCorrectPitchMacro ||
+         commandID == CommandIDs::a11yResetProperty || commandID == CommandIDs::a11yResetAllEdits))
+    {
+        announce(TR("a11y.leave_assignment_mode"));
+        return true;
+    }
+
     switch (commandID)
     {
         case CommandIDs::a11yNextLandmark:
@@ -820,7 +829,7 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
 
         case CommandIDs::a11yCorrectPitchMacro:
             flushPendingCommit();
-            if (onRequestPitchMacroPopup && !owner_.isPolyphonicActive())
+            if (owner_.getProject() && onRequestPitchMacroPopup && !owner_.isPolyphonicActive())
             {
                 onRequestPitchMacroPopup();
                 return true;
@@ -992,6 +1001,11 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
         return false;
     }
 
+    // Leave Ctrl+Alt shortcuts to the host or command manager, except AltGr brackets.
+    const auto rawChar = key.getTextCharacter();
+    if (ctrl && alt && rawChar != '[' && rawChar != ']' && rawChar != '{' && rawChar != '}')
+        return false;
+
     // Unmodified or Shift-only navigation & continuous keys inside the Piano Roll:
     if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey)
     {
@@ -1051,7 +1065,6 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     }
 
     // Bracket keys for playhead stepping
-    const juce::juce_wchar rawChar = key.getTextCharacter();
     if (rawChar == '[' || rawChar == '{')
     {
         flushPendingCommit();
@@ -2630,15 +2643,14 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
         return false;
 
     auto& layer = owner_.getPolyphonicLayer();
-    if (layer.getSelection().empty())
-    {
-        announce(TR("param.no_selection"));
-        return true;
-    }
-
     if (layer.isAssignmentMode())
     {
         announce(TR("a11y.leave_assignment_mode"));
+        return true;
+    }
+    if (layer.getSelection().empty())
+    {
+        announce(TR("param.no_selection"));
         return true;
     }
 
