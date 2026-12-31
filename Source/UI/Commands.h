@@ -51,7 +51,7 @@ namespace CommandIDs
         // Pitch Tool Commands (0x2050-0x205F)
         fourierFilter       = 0x2050,
 
-        // Accessibility Commands (0x2060-0x2099, registered only when a screen reader is active)
+        // Accessibility Commands (0x2060-0x209F, registered only when a screen reader is active)
         a11yNextLandmark        = 0x2060,
         a11yPrevLandmark        = 0x2061,
         a11yToggleParameters    = 0x2062,
@@ -100,6 +100,12 @@ namespace CommandIDs
         a11ySetLoopStart            = 0x2096,
         a11ySetLoopEnd              = 0x2097,
         a11yToggleLoop              = 0x2098,
-        a11yClearLoop               = 0x2099
+        a11yClearLoop               = 0x2099,
+        a11yStepPlayheadBack        = 0x209A,
+        a11yStepPlayheadForward     = 0x209B,
+        a11yStepPlayheadFineBack    = 0x209C,
+        a11yStepPlayheadFineForward = 0x209D,
+        a11yAddPitchAnchor          = 0x209E,
+        a11yToggleTrackReference    = 0x209F
     };
 }

@@ -443,7 +443,19 @@ static void testCommandAvailability()
   readerActive = true;
   TestEditor editor;
   CHECK(editor.getProject() == nullptr);
+  juce::ApplicationCommandManager manager;
+  manager.registerAllCommandsForTarget(&editor);
+  manager.setFirstCommandTarget(&editor);
+  auto* mappings = manager.getKeyMappings();
+  mappings->resetToDefaultMappings();
+  using Key = juce::KeyPress;
+  const int shift = juce::ModifierKeys::shiftModifier;
+  CHECK(mappings->findCommandForKeyPress(Key('P', 0, 'p')) == CommandIDs::a11yPreviewNote);
+  CHECK(mappings->findCommandForKeyPress(Key(Key::returnKey, shift, 0)) == CommandIDs::a11yAddPitchAnchor);
   for (auto id : {CommandIDs::a11yRestoreMenu, CommandIDs::a11yPreviewNote,
+                  CommandIDs::a11yStepPlayheadBack, CommandIDs::a11yStepPlayheadForward,
+                  CommandIDs::a11yStepPlayheadFineBack, CommandIDs::a11yStepPlayheadFineForward,
+                  CommandIDs::a11yAddPitchAnchor, CommandIDs::a11yToggleTrackReference,
                   CommandIDs::a11yPlayheadToNote, CommandIDs::a11yNoteAtPlayhead,
                   CommandIDs::a11ySnapPitch, CommandIDs::a11yCorrectPitchMacro,
                   CommandIDs::a11ySplitNote, CommandIDs::a11yMergeNotes,
@@ -454,6 +466,7 @@ static void testCommandAvailability()
                   CommandIDs::a11yPrevChordGroup})
   {
     readerActive = true;
+    CHECK(manager.getCommandForID(id) != nullptr);
     juce::ApplicationCommandInfo active(id);
     editor.getCommandInfo(id, active);
     CHECK((active.flags & juce::ApplicationCommandInfo::isDisabled) == 0);
@@ -465,6 +478,7 @@ static void testCommandAvailability()
     CHECK(!editor.perform(juce::ApplicationCommandTarget::InvocationInfo(id)));
   }
 
+  readerActive = true;
   auto* roll = findPianoRoll(editor);
   CHECK(roll && roll->getAccessibilityController());
   editor.current = &project;
@@ -484,6 +498,22 @@ static void testCommandAvailability()
   roll->onPitchPreviewRenderRequested = [] {};
   roll->onPitchEditFinished = [] {};
   roll->onNoteDragAudition = {};
+  int seeks = 0;
+  controller->onRequestSeek = [&](double) { ++seeks; };
+  const auto step = [&](Key key, juce::CommandID id) {
+    const int before = seeks;
+    CHECK(mappings->findCommandForKeyPress(key) == id);
+    CHECK(!roll->keyPressed(key));
+    CHECK(manager.invokeDirectly(id, false));
+    CHECK(seeks == before + 1);
+  };
+  step(Key('[', 0, '['), CommandIDs::a11yStepPlayheadBack);
+  step(Key(']', 0, ']'), CommandIDs::a11yStepPlayheadForward);
+  step(Key('[', shift, '{'), CommandIDs::a11yStepPlayheadFineBack);
+  step(Key(']', shift, '}'), CommandIDs::a11yStepPlayheadFineForward);
+  controller->onRequestSeek = {};
+  CHECK(manager.invokeDirectly(CommandIDs::a11yAddPitchAnchor, false));
+  CHECK(!roll->hasUnappliedDrawing());
   const juce::KeyPress up(juce::KeyPress::upKey, juce::ModifierKeys::ctrlModifier, 0);
   const juce::ApplicationCommandTarget::InvocationInfo undo(CommandIDs::undo);
   project.getNotes()[0].setSelected(true);
@@ -512,6 +542,9 @@ static void testCommandAvailability()
     roll->setEditMode(EditMode::PitchDrawing);
     project.getNotes()[0].setSelected(true);
     CHECK(controller->handleKeyPress(juce::KeyPress(juce::KeyPress::returnKey)));
+    CHECK(!roll->keyPressed(Key(Key::returnKey, shift, 0)));
+    CHECK(manager.invokeDirectly(CommandIDs::a11yAddPitchAnchor, false));
+    CHECK(roll->getPitchDrawingHandler()->getAnchors().size() == 2);
     CHECK(controller->handleKeyPress(up));
     CHECK(roll->hasUnappliedDrawing());
     CHECK(fromJson ? editor.restoreProjectJson(json) : editor.restoreProjectSnapshot(snapshot));
@@ -1989,6 +2022,25 @@ static void testHostCursorCommands()
   CHECK(selected.size() == 1 && selected.front()->getStartFrame() == 166);
 }
 
+static void testTrackReferenceShortcut()
+{
+  readerActive = true;
+  TrackListPanel panel;
+  panel.setTracks({{"a", "Active", {}}, {"b", "Reference", {}}}, "a");
+  int changes = 0;
+  panel.onTrackPinChanged = [&](const juce::String& key, bool pinned) {
+    CHECK(key == "b" && pinned == (changes == 0));
+    ++changes;
+  };
+  CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+  const juce::KeyPress russianP('P', 0, 0x0437);
+  CHECK(panel.keyPressed(russianP) && changes == 1);
+  CHECK(panel.keyPressed(juce::KeyPress('p', 0, 'p')) && changes == 2);
+  readerActive = false;
+  CHECK(!panel.keyPressed(russianP) && changes == 2);
+  readerActive = true;
+}
+
 static void testRightBracketStepsPlayhead()
 {
   Project project;
@@ -2005,11 +2057,12 @@ static void testRightBracketStepsPlayhead()
   auto* controller = roll.getAccessibilityController();
   CHECK(controller != nullptr);
   double requestedSeek = -1.0;
-  controller->onRequestSeek = [&](double t) { requestedSeek = t; };
+  int seeks = 0;
+  controller->onRequestSeek = [&](double t) { requestedSeek = t; ++seeks; };
   // ']' has ASCII code 0x5D (same as VK_APPS on Windows); with a text character
   // it must step the playhead forward rather than opening the Restore menu.
   const juce::KeyPress rightBracket(']', juce::ModifierKeys::noModifiers, ']');
-  CHECK(controller->handleKeyPress(rightBracket));
+  CHECK(roll.keyPressed(rightBracket) && seeks == 1);
   CHECK(requestedSeek > 0.0);
 
   // European Windows layouts (e.g. German/Spanish) type '[' / ']' via AltGr,
@@ -2018,14 +2071,15 @@ static void testRightBracketStepsPlayhead()
   roll.setCursorTime(afterPlainStep);
   const auto altGrMods = juce::ModifierKeys(juce::ModifierKeys::ctrlModifier | juce::ModifierKeys::altModifier);
   const juce::KeyPress altGrRightBracket('9', altGrMods, ']');
-  CHECK(controller->handleKeyPress(altGrRightBracket));
+  CHECK(roll.keyPressed(altGrRightBracket) && seeks == 2);
   CHECK(requestedSeek > afterPlainStep);
 
   const double afterAltGrRight = requestedSeek;
   roll.setCursorTime(afterAltGrRight);
   const juce::KeyPress altGrLeftBracket('8', altGrMods, '[');
-  CHECK(controller->handleKeyPress(altGrLeftBracket));
-  CHECK(requestedSeek < afterAltGrRight);
+  CHECK(roll.keyPressed(altGrLeftBracket) && seeks == 3);
+  CHECK(std::abs(requestedSeek - afterPlainStep) < 1.0e-6);
+  CHECK(roll.keyPressed(juce::KeyPress('9', juce::ModifierKeys::altModifier, '}')) && seeks == 4);
 }
 
 static void testAraClipStepping()
@@ -2228,6 +2282,7 @@ int main()
   testReferenceTimingAndSpeech();
   testReferenceVocalFragments();
   testSplitSelectionTarget();
+  testTrackReferenceShortcut();
   testRightBracketStepsPlayhead();
   testCommandAvailability();
   std::cout << "AccessibilityTests: ALL PASSED\n";

@@ -44,6 +44,7 @@ public:
     void mouseExit(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    bool toggleFocusedReference();
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override;
 
     /** Fired with a track key when the user clicks an inactive track. */
@@ -71,6 +72,7 @@ public:
 private:
     /** Index of the row under a point, or -1 (gaps between rows count as none). */
     int rowAt(juce::Point<int> position) const;
+    int resolveFocusedIndex() const;
     int rowsHeight() const;
     juce::Rectangle<int> switchRowBounds() const;
     juce::Rectangle<int> switchLabelBounds() const;

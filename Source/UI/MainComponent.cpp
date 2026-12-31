@@ -1683,6 +1683,10 @@ MainComponent::MainComponent(bool enableAudioDevice)
     auto *mappings = commandManager->getKeyMappings();
     if (mappings == nullptr)
       return false;
+    // VK_APPS shares the key code of ']' but produces no text.
+    if (key.getKeyCode() == ']' && key.getTextCharacter() == 0 &&
+        !key.getModifiers().isAnyModifierKeyDown())
+      return false;
     const auto cmdID = mappings->findCommandForKeyPress(key);
     if (cmdID == 0)
       return false;
@@ -6128,7 +6132,13 @@ void MainComponent::getAllCommands(juce::Array<juce::CommandID> &commands)
         CommandIDs::a11ySetLoopStart,
         CommandIDs::a11ySetLoopEnd,
         CommandIDs::a11yToggleLoop,
-        CommandIDs::a11yClearLoop};
+        CommandIDs::a11yClearLoop,
+        CommandIDs::a11yStepPlayheadBack,
+        CommandIDs::a11yStepPlayheadForward,
+        CommandIDs::a11yStepPlayheadFineBack,
+        CommandIDs::a11yStepPlayheadFineForward,
+        CommandIDs::a11yAddPitchAnchor,
+        CommandIDs::a11yToggleTrackReference};
     commands.addArray(a11yCommands, sizeof(a11yCommands) / sizeof(a11yCommands[0]));
   }
 }
@@ -6386,6 +6396,12 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
   case CommandIDs::a11ySetLoopEnd:
   case CommandIDs::a11yToggleLoop:
   case CommandIDs::a11yClearLoop:
+  case CommandIDs::a11yStepPlayheadBack:
+  case CommandIDs::a11yStepPlayheadForward:
+  case CommandIDs::a11yStepPlayheadFineBack:
+  case CommandIDs::a11yStepPlayheadFineForward:
+  case CommandIDs::a11yAddPitchAnchor:
+  case CommandIDs::a11yToggleTrackReference:
   {
     const auto a11yCat = TR("category.accessibility");
     const bool overlayOpen =
@@ -6481,6 +6497,35 @@ void MainComponent::getCommandInfo(juce::CommandID commandID,
       case CommandIDs::a11ySpeakTimeline:
         result.setInfo(TR("a11y.cmd.speak_timeline"), TR("a11y.cmd.speak_timeline"), a11yCat, 0);
         result.addDefaultKeypress('t', juce::ModifierKeys::noModifiers);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yStepPlayheadBack:
+        result.setInfo(TR("a11y.cmd.step_back"), TR("a11y.cmd.step_back"), a11yCat, 0);
+        result.addDefaultKeypress('[', juce::ModifierKeys::noModifiers);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yStepPlayheadForward:
+        result.setInfo(TR("a11y.cmd.step_forward"), TR("a11y.cmd.step_forward"), a11yCat, 0);
+        result.addDefaultKeypress(']', juce::ModifierKeys::noModifiers);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yStepPlayheadFineBack:
+        result.setInfo(TR("a11y.cmd.step_fine_back"), TR("a11y.cmd.step_fine_back"), a11yCat, 0);
+        result.addDefaultKeypress('[', juce::ModifierKeys::shiftModifier);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yStepPlayheadFineForward:
+        result.setInfo(TR("a11y.cmd.step_fine_forward"), TR("a11y.cmd.step_fine_forward"), a11yCat, 0);
+        result.addDefaultKeypress(']', juce::ModifierKeys::shiftModifier);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yAddPitchAnchor:
+        result.setInfo(TR("a11y.cmd.add_pitch_anchor"), TR("a11y.cmd.add_pitch_anchor"), a11yCat, 0);
+        result.addDefaultKeypress(juce::KeyPress::returnKey, juce::ModifierKeys::shiftModifier);
+        result.setActive(a11yActive);
+        break;
+      case CommandIDs::a11yToggleTrackReference:
+        result.setInfo(TR("a11y.cmd.toggle_reference"), TR("a11y.cmd.toggle_reference"), a11yCat, 0);
         result.setActive(a11yActive);
         break;
       case CommandIDs::a11yPreviewNote:
@@ -6941,12 +6986,24 @@ bool MainComponent::perform(const ApplicationCommandTarget::InvocationInfo &info
   case CommandIDs::a11ySetLoopEnd:
   case CommandIDs::a11yToggleLoop:
   case CommandIDs::a11yClearLoop:
+  case CommandIDs::a11yStepPlayheadBack:
+  case CommandIDs::a11yStepPlayheadForward:
+  case CommandIDs::a11yStepPlayheadFineBack:
+  case CommandIDs::a11yStepPlayheadFineForward:
+  case CommandIDs::a11yAddPitchAnchor:
+  case CommandIDs::a11yToggleTrackReference:
     if (auto *a11y = pianoRoll.getAccessibilityController();
         a11y != nullptr && AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive())
     {
       const auto *focused = juce::Component::getCurrentlyFocusedComponent();
       if (dynamic_cast<const juce::TextEditor *>(focused) != nullptr)
         return true;
+      if (info.commandID == CommandIDs::a11yToggleTrackReference)
+      {
+        if (trackListPanel.hasKeyboardFocus(true))
+          trackListPanel.toggleFocusedReference();
+        return true;
+      }
       const bool pianoRollFocused =
           pianoRoll.hasKeyboardFocus(true) ||
           focused == nullptr || focused == this || focused == getParentComponent();

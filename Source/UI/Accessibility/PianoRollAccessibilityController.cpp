@@ -1073,6 +1073,21 @@ bool PianoRollAccessibilityController::executeCommand(juce::CommandID commandID)
             speakTimelineStatus();
             return true;
 
+        case CommandIDs::a11yStepPlayheadBack:
+        case CommandIDs::a11yStepPlayheadFineBack:
+            flushPendingCommit();
+            return stepPlayhead(-1, commandID == CommandIDs::a11yStepPlayheadFineBack);
+
+        case CommandIDs::a11yStepPlayheadForward:
+        case CommandIDs::a11yStepPlayheadFineForward:
+            flushPendingCommit();
+            return stepPlayhead(1, commandID == CommandIDs::a11yStepPlayheadFineForward);
+
+        case CommandIDs::a11yAddPitchAnchor:
+            if (!isPitchDrawingModeActive())
+                return true;
+            return addDrawingAnchorForKeyboard(!owner_.hasUnappliedDrawing());
+
         case CommandIDs::a11yPreviewNote:
             flushPendingCommit();
             if (breathNavigationMode_ && !owner_.isPolyphonicActive())
@@ -1527,6 +1542,8 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     using Key = juce::KeyPress;
     if (drawing && !ctrl && !alt && (keyCode == Key::returnKey || keyCode == Key::insertKey))
     {
+        if (shift && keyCode == Key::returnKey && owner_.isCommandKeyMapped)
+            return false;
         if (hasPoints && !shift && keyCode == Key::returnKey)
             return applyDrawingFromKeyboard();
         return addDrawingAnchorForKeyboard(!hasPoints);
@@ -1622,15 +1639,15 @@ bool PianoRollAccessibilityController::handleKeyPress(const juce::KeyPress& key)
     // layouts where '[' / ']' / '{' / '}' require AltGr (Ctrl+Alt on Windows) or
     // Option (Alt on macOS) still step the playhead.
     const juce::juce_wchar rawChar = key.getTextCharacter();
-    if (rawChar == '[' || rawChar == '{')
+    // Respect removed defaults while retaining layout and standalone fallbacks.
+    if (alt || !owner_.isCommandKeyMapped || (keyCode != '[' && keyCode != ']'))
     {
-        flushPendingCommit();
-        return stepPlayhead(-1, shift || rawChar == '{');
-    }
-    if (rawChar == ']' || rawChar == '}')
-    {
-        flushPendingCommit();
-        return stepPlayhead(1, shift || rawChar == '}');
+        if (rawChar == '[' || rawChar == '{')
+            return executeCommand(shift || rawChar == '{' ? CommandIDs::a11yStepPlayheadFineBack
+                                                          : CommandIDs::a11yStepPlayheadBack);
+        if (rawChar == ']' || rawChar == '}')
+            return executeCommand(shift || rawChar == '}' ? CommandIDs::a11yStepPlayheadFineForward
+                                                          : CommandIDs::a11yStepPlayheadForward);
     }
 
     // Alt+Shift+Up/Down: coarse step (octave). Chromatic semitone is on the remappable

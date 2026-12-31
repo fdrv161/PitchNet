@@ -97,21 +97,21 @@ std::unique_ptr<juce::AccessibilityHandler> TrackListPanel::createAccessibilityH
     return std::make_unique<TrackListHandler>(*this);
 }
 
+int TrackListPanel::resolveFocusedIndex() const
+{
+    if (focusedTrackIndex >= 0 && focusedTrackIndex < static_cast<int>(tracks.size()))
+        return focusedTrackIndex;
+    for (size_t i = 0; i < tracks.size(); ++i)
+        if (tracks[i].key == activeKey)
+            return static_cast<int>(i);
+    return 0;
+}
+
 bool TrackListPanel::keyPressed(const juce::KeyPress& key)
 {
     if (!AccessibilityUI::ScreenReaderAnnouncer::isScreenReaderActive() ||
         tracks.empty() || key.getModifiers().isAnyModifierKeyDown())
         return false;
-
-    auto resolveFocusedIndex = [this]() -> int
-    {
-        if (focusedTrackIndex >= 0 && focusedTrackIndex < static_cast<int>(tracks.size()))
-            return focusedTrackIndex;
-        for (size_t i = 0; i < tracks.size(); ++i)
-            if (tracks[i].key == activeKey)
-                return static_cast<int>(i);
-        return 0;
-    };
 
     const int code = key.getKeyCode();
     if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey)
@@ -148,35 +148,36 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
         return true;
     }
 
-    if (key.getTextCharacter() == 'p' || key.getTextCharacter() == 'P')
-    {
-        const int idx = resolveFocusedIndex();
-        focusedTrackIndex = idx;
-        if (idx >= 0 && idx < static_cast<int>(pinButtons.size()))
-        {
-            auto& btn = pinButtons[static_cast<size_t>(idx)];
-            if (btn->isEnabled())
-            {
-                // Toggle synchronously: JUCE's triggerClick() defers toggling (~150 ms),
-                // so reading getToggleState() right after it returned the stale state.
-                const bool nextPinned = !btn->getToggleState();
-                const juce::String trackKey = tracks[static_cast<size_t>(idx)].key;
-                const juce::String trackName = tracks[static_cast<size_t>(idx)].name;
-                btn->setToggleState(nextPinned, juce::dontSendNotification);
-                tracks[static_cast<size_t>(idx)].pinned = nextPinned;
-                if (onTrackPinChanged)
-                    onTrackPinChanged(trackKey, nextPinned);
-                const juce::String msg = trackName + (nextPinned
-                                                          ? (", " + TR("tooltip.reference_track"))
-                                                          : "");
-                AccessibilityUI::ScreenReaderAnnouncer::announce(*this, msg);
-                repaint();
-            }
-            return true;
-        }
-    }
+    if (code == 'P' || key.getTextCharacter() == 'p' || key.getTextCharacter() == 'P')
+        return toggleFocusedReference();
 
     return false;
+}
+
+bool TrackListPanel::toggleFocusedReference()
+{
+    if (tracks.empty())
+        return false;
+    focusedTrackIndex = resolveFocusedIndex();
+    const auto idx = static_cast<size_t>(focusedTrackIndex);
+    if (idx >= pinButtons.size())
+        return false;
+    auto& btn = pinButtons[idx];
+    if (!btn->isEnabled())
+        return true;
+
+    // Toggle synchronously: JUCE's triggerClick() defers toggling (~150 ms).
+    const bool nextPinned = !btn->getToggleState();
+    const juce::String trackKey = tracks[idx].key;
+    const juce::String trackName = tracks[idx].name;
+    btn->setToggleState(nextPinned, juce::dontSendNotification);
+    tracks[idx].pinned = nextPinned;
+    if (onTrackPinChanged)
+        onTrackPinChanged(trackKey, nextPinned);
+    const juce::String msg = trackName + (nextPinned ? (", " + TR("tooltip.reference_track")) : "");
+    AccessibilityUI::ScreenReaderAnnouncer::announce(*this, msg);
+    repaint();
+    return true;
 }
 
 void TrackListPanel::setUseDawTrackColour(bool use)
