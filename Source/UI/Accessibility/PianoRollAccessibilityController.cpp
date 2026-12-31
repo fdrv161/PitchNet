@@ -1748,8 +1748,9 @@ bool PianoRollAccessibilityController::activateFocusedChordEditor()
     const double startSec = std::isfinite(span.startSeconds) ? span.startSeconds : 0.0;
     const double endSec = std::isfinite(span.endSeconds) ? span.endSeconds : (startSec + 1.0);
     const double midTime = 0.5 * (startSec + endSec);
+    // showChordEditor sets the editor's accessible title and grabs focus (or speaks
+    // an error if no notes play here), so a separate announce would double-speak.
     owner_.showChordEditor(midTime);
-    announce(TR("a11y.edit_chord_prompt"));
     return true;
 }
 
