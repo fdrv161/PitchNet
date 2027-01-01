@@ -119,7 +119,7 @@ bool TrackListPanel::keyPressed(const juce::KeyPress& key)
         const int dir = (code == juce::KeyPress::downKey) ? 1 : -1;
         const int cur = resolveFocusedIndex();
         const int next = juce::jlimit(0, static_cast<int>(tracks.size()) - 1, cur + dir);
-        if (next == focusedTrackIndex)
+        if (next == cur)
             return true;
         focusedTrackIndex = next;
         const auto& tr = tracks[static_cast<size_t>(next)];

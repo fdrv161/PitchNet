@@ -210,7 +210,7 @@ class ChoicePopup final : public juce::Component,
 public:
   ChoicePopup(juce::Component &parent, juce::String messageText,
               std::vector<std::pair<juce::String, int>> choices,
-              juce::Component *fallback)
+              juce::Component *fallback, size_t initialFocusIndex = 0)
       : preFocus(juce::Component::getCurrentlyFocusedComponent()),
         fallbackFocus(fallback), owner(&parent), message(std::move(messageText))
   {
@@ -230,11 +230,11 @@ public:
     parent.addComponentListener(this);
     toFront(false);
     auto safeThis = juce::Component::SafePointer<ChoicePopup>(this);
-    juce::MessageManager::callAsync([safeThis]
+    juce::MessageManager::callAsync([safeThis, initialFocusIndex]
     {
       if (auto *p = safeThis.getComponent())
-        if (p->isShowing() && !p->buttons.empty())
-          p->buttons.front()->grabKeyboardFocus();
+        if (p->isShowing() && initialFocusIndex < p->buttons.size())
+          p->buttons[initialFocusIndex]->grabKeyboardFocus();
     });
   }
 
@@ -3056,7 +3056,7 @@ void MainComponent::confirmReanalysis(const juce::String &message,
 #else
   auto *popup = new ChoicePopup(
       *this, TR("dialog.reanalyze_mode_title") + "\n" + message,
-      {{TR("dialog.reanalyze"), 1}, {TR("dialog.cancel"), 0}}, &pianoRoll);
+      {{TR("dialog.reanalyze"), 1}, {TR("dialog.cancel"), 0}}, &pianoRoll, 1);
   popup->enterModalState(
       false,
       juce::ModalCallbackFunction::create(
@@ -4597,6 +4597,12 @@ void MainComponent::auditionAssignment()
   if (keyboardAuditionKey)
     finishDraggedNoteAudition();
   playAssignment(pianoRoll.getPolyphonicLayer().getAssignmentAudition());
+}
+
+void MainComponent::focusOfChildComponentChanged(FocusChangeType)
+{
+  if (keyboardAuditionKey && !hasKeyboardFocus(true))
+    finishDraggedNoteAudition();
 }
 
 void MainComponent::scheduleKeyboardAuditionEnd(int delayMs)

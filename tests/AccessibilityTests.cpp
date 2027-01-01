@@ -226,6 +226,12 @@ static void testPreferencesSpaceAndCapture()
   button->grabKeyboardFocus();
   CHECK(button->keyPressed(space));
   CHECK(readerSpeech == "Press a key to bind, or Tab to cancel");
+  for (int code : {juce::KeyPress::F4Key, juce::KeyPress::tabKey})
+  {
+    const juce::KeyPress systemKey(code, juce::ModifierKeys::altModifier, 0);
+    CHECK(!button->keyPressed(systemKey));
+    CHECK(manager.getKeyMappings()->findCommandForKeyPress(systemKey) == 0);
+  }
   CHECK(!button->keyPressed(juce::KeyPress(juce::KeyPress::tabKey)));
   CHECK(readerSpeech == TR("dialog.cancel"));
   CHECK(button->keyPressed(space));
@@ -1139,7 +1145,16 @@ static void testChordLaneAccessibility()
     CHECK(dynamic_cast<ChordBoundariesAction*>(action.get()) != nullptr);
     return action;
   };
-  PianoRollComponent roll;
+  struct FocusTrackingRoll : PianoRollComponent
+  {
+    bool focusedBeforeHide = false;
+    void focusGained(FocusChangeType cause) override
+    {
+      auto* editor = findByTitle(*this, TR("a11y.edit_chord_prompt"));
+      focusedBeforeHide = editor != nullptr && editor->isVisible();
+      PianoRollComponent::focusGained(cause);
+    }
+  } roll;
   roll.setSize(800, 400);
   roll.setProject(&project);
   roll.setUndoManager(&history);
@@ -1192,6 +1207,22 @@ static void testChordLaneAccessibility()
   press(right);
   expectSpeech(chordSpeech(item, "00:00.000"));
   CHECK(previewRequests == 1 && lastPreviewStart == 0 && lastPreviewEnd > 0);
+  roll.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+  roll.setVisible(true);
+  roll.toFront(true);
+  juce::MessageManager::getInstance()->runDispatchLoopUntil(30);
+  for (int code : {juce::KeyPress::escapeKey, juce::KeyPress::returnKey})
+  {
+    press(juce::KeyPress::returnKey);
+    auto* editor = dynamic_cast<juce::TextEditor*>(findByTitle(roll, TR("a11y.edit_chord_prompt")));
+    CHECK(editor && editor->hasKeyboardFocus(false));
+    roll.focusedBeforeHide = false;
+    CHECK(editor->keyPressed(juce::KeyPress(code)));
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(30);
+    CHECK(roll.focusedBeforeHide && roll.hasKeyboardFocus(false));
+    CHECK(!editor->isVisible());
+  }
+  roll.removeFromDesktop();
   // Note-editing keys and commands do not leak through to underlying polyphonic notes while in chord mode
   press(juce::KeyPress::upKey, ctrl);
   expectSpeech(TR("a11y.chord_mode_blocked_edit"));
@@ -2095,7 +2126,14 @@ static void testTrackReferenceShortcut()
 {
   readerActive = true;
   TrackListPanel panel;
-  panel.setTracks({{"a", "Active", {}}, {"b", "Reference", {}}}, "a");
+  const std::vector<MainViewTrackEntry> tracks{{"a", "Active", {}}, {"b", "Reference", {}}};
+  panel.setTracks(tracks, "b");
+  readerSpeech.clear();
+  CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::downKey)));
+  CHECK(readerSpeech.isEmpty());
+  panel.setTracks(tracks, "a");
+  CHECK(panel.keyPressed(juce::KeyPress(juce::KeyPress::upKey)));
+  CHECK(readerSpeech.isEmpty());
   int changes = 0;
   panel.onTrackPinChanged = [&](const juce::String& key, bool pinned) {
     CHECK(key == "b" && pinned == (changes == 0));

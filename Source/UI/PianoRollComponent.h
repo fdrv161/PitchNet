@@ -354,6 +354,7 @@ private:
   void closeChordEditor(bool refocus);
   void layOutChordEditor();
   std::unique_ptr<juce::TextEditor> chordEditor;
+  bool closingChordEditor = false;
   double chordEditStart = 0.0, chordEditEnd = 0.0;
   juce::String chordEditInitial;
   /** Retunes the take's notes from `startSeconds` to `endSeconds` to the

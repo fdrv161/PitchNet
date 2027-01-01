@@ -129,6 +129,9 @@ public:
       }
       return false;
     }
+    if (key.getModifiers().isAltDown() &&
+        (key.getKeyCode() == juce::KeyPress::F4Key || key.getKeyCode() == juce::KeyPress::tabKey))
+      return false;
     // Tab / Shift+Tab cancels capture and moves focus normally so Escape remains
     // assignable (it is the default shortcut for Stop).
     if (key.getKeyCode() == juce::KeyPress::tabKey &&

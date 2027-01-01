@@ -5747,11 +5747,12 @@ void PianoRollComponent::layOutChordEditor()
 
 void PianoRollComponent::closeChordEditor(bool refocus)
 {
-  if (chordEditor == nullptr || !chordEditor->isVisible())
+  if (closingChordEditor || chordEditor == nullptr || !chordEditor->isVisible())
     return;
-  chordEditor->setVisible(false);
-  if (refocus && isShowing())
+  const juce::ScopedValueSetter<bool> closing(closingChordEditor, true);
+  if (refocus && chordEditor->hasKeyboardFocus(true) && isShowing())
     grabKeyboardFocus(); // the piano roll's shortcuts again
+  chordEditor->setVisible(false);
 }
 
 void PianoRollComponent::commitChordEditor()

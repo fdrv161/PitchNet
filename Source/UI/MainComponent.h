@@ -104,6 +104,7 @@ public:
   void timerCallback() override;
 
   bool keyPressed(const juce::KeyPress &key) override;
+  void focusOfChildComponentChanged(FocusChangeType) override;
 
   // ApplicationCommandTarget interface
   juce::ApplicationCommandTarget* getNextCommandTarget() override;
