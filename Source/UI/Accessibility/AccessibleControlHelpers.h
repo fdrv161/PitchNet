@@ -60,10 +60,10 @@ createCleanToggleHandler(juce::Button& button,
 /**
  * Shared keyboard handling for accessible sliders:
  * - Up/Right and Down/Left: standard step
- * - Alt + arrows: fine step (1/10 on continuous sliders, minimum interval on discrete sliders)
+ * - Shift + arrows: fine step (1/10 on continuous sliders, minimum interval on discrete sliders)
  * - Page Up / Page Down: coarse step (10x)
  * - Home / End: minimum and maximum
- * - Backspace: reset to default value (when doubleClickReturnValue is enabled)
+ * - Backspace / Delete: reset to default value (when doubleClickReturnValue is enabled)
  * - Enter: open the inline text box for exact numeric entry
  */
 inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::KeyPress& key)
@@ -95,7 +95,7 @@ inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::Key
         }
     };
 
-    if (!mods.isCommandDown() && !mods.isCtrlDown())
+    if (!mods.isCommandDown() && !mods.isCtrlDown() && !mods.isAltDown())
     {
         int dir = 0;
         if (code == juce::KeyPress::upKey || code == juce::KeyPress::rightKey)
@@ -107,7 +107,7 @@ inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::Key
         {
             // Sliders with an explicit interval snap values back to multiples of
             // that interval, so a tenth of the interval would round back to a no-op.
-            const double step = ((mods.isShiftDown() || mods.isAltDown()) && !hasDiscreteInterval)
+            const double step = (mods.isShiftDown() && !hasDiscreteInterval)
                                     ? (baseStep * 0.1)
                                     : baseStep;
             applyValue(slider.getValue() + dir * step);
