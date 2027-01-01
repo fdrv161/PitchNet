@@ -297,7 +297,7 @@ public:
   // onPolyphonicDragFinished.
   std::function<void()> onPolyphonicAssignmentAudition;
   std::function<void(const PolyphonicNoteLayer::AssignmentAudition &)> onAssignmentKeyAuditionRequested;
-  std::function<bool(int key, bool liveEdit)> onPolyphonicKeyAuditionRequested;
+  std::function<bool(const std::vector<int> &keys, bool liveEdit)> onPolyphonicKeyAuditionRequested;
   std::function<void()> onNoteDragAuditionFinished;
   std::function<void(int midiNote)> onPianoKeyAudition;
   std::function<void()> onPianoKeyAuditionFinished;

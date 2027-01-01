@@ -164,6 +164,7 @@ private:
     // Direct musical commands
     bool auditionSelectedNote();
     void playPolyphonicPreview(int key, double startSeconds, double endSeconds);
+    void playPolyphonicPreview(const std::vector<int>& keys, double startSeconds, double endSeconds);
     void playSingleNoteAutoPreview(int startFrame, int endFrame);
     bool quickSnapSelectedNotes(bool valueOnly = true);
     bool splitOrMergeSelectedNotes(bool merge);

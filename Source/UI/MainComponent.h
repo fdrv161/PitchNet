@@ -366,7 +366,7 @@ private:
   void scheduleKeyboardAuditionEnd(int delayMs);
   void playAssignment(const PolyphonicNoteLayer::AssignmentAudition &audition);
   unsigned keyboardPreviewGeneration = 0;
-  std::optional<int> keyboardAuditionKey; // -1 for a synthetic assignment tone
+  std::optional<std::vector<int>> keyboardAuditionKeys; // empty vector for a synthetic assignment tone
   // Live Audition of polyphonic notes: the selected notes are rendered once
   // (on selection, before any drag); a pitch drag then plays that render
   // resampled by the drag's shift, at once. Anything else (a stretch, other

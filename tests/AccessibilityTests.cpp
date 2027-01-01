@@ -930,8 +930,8 @@ static void testStage2EditingParity()
   CHECK(polyController != nullptr && polyRoll.isPolyphonicActive());
   int isolated = 0, live = 0, context = 0;
   bool available = true;
-  polyRoll.onPolyphonicKeyAuditionRequested = [&](int key, bool editing) {
-    CHECK(key == 0);
+  polyRoll.onPolyphonicKeyAuditionRequested = [&](const std::vector<int>& keys, bool editing) {
+    CHECK(keys == std::vector<int>{0});
     if (!available)
       return false;
     editing ? ++live : ++isolated;
@@ -1006,6 +1006,60 @@ static void testStage2EditingParity()
   const auto midiBeforeAssignmentEnter = polyRoll.getPolyphonicLayer().getNoteInfo(0)->midi;
   polyController->handleKeyPress(enter);
   CHECK(std::abs(polyRoll.getPolyphonicLayer().getNoteInfo(0)->midi - midiBeforeAssignmentEnter) < 1.0e-4f);
+
+  // Chord-group navigation auditions all unmuted notes in the target chord,
+  // while single-note navigation keeps auditioning only the focused note.
+  auto chordAnalysis = std::make_shared<polyphonic::Analysis>();
+  chordAnalysis->params.sampleRate = 44100.0;
+  chordAnalysis->params.hop = 441;
+  chordAnalysis->numFrames = 200;
+  chordAnalysis->numSamples = 88200;
+  auto addChordNote = [&](int id, int startFrame, int endFrame, float hz) {
+    polyphonic::Note n;
+    n.id = id;
+    n.startFrame = startFrame;
+    n.endFrame = endFrame;
+    n.active = true;
+    n.f0.assign(static_cast<size_t>(endFrame - startFrame), hz);
+    chordAnalysis->notes.push_back(std::move(n));
+  };
+  addChordNote(0, 10, 40, 261.63f); // Chord 1: C4 + E4
+  addChordNote(1, 10, 40, 329.63f);
+  addChordNote(2, 60, 90, 293.66f); // Chord 2: D4 + F4 + A4 (F4 will be muted)
+  addChordNote(3, 60, 90, 349.23f);
+  addChordNote(4, 60, 90, 440.00f);
+  chordAnalysis->masks.resize(5);
+  auto chordTake = std::make_shared<PolyphonicTake>();
+  chordTake->analysis = chordAnalysis;
+  chordTake->sourceRate = 44100.0;
+  chordTake->source.setSize(1, 88200);
+  chordTake->source.clear();
+  Project chordProject;
+  chordProject.getAudioData().sampleRate = 44100;
+  chordProject.getAudioData().waveform.setSize(1, 88200);
+  chordProject.getAudioData().waveform.clear();
+  chordProject.setPolyphonicTake(chordTake);
+  Project::PolyphonicEdits chordEdits;
+  chordEdits[3].mute = true;
+  chordProject.setPolyphonicEdits(chordEdits);
+  PianoRollComponent chordRoll;
+  chordRoll.setSize(800, 400);
+  chordRoll.setProject(&chordProject);
+  auto* chordController = chordRoll.getAccessibilityController();
+  CHECK(chordController != nullptr && chordRoll.isPolyphonicActive());
+  std::vector<int> lastAuditionedKeys;
+  chordRoll.onPolyphonicKeyAuditionRequested = [&](const std::vector<int>& keys, bool) {
+    lastAuditionedKeys = keys;
+    return true;
+  };
+  CHECK(chordController->executeCommand(CommandIDs::a11yNextChordGroup));
+  CHECK((lastAuditionedKeys == std::vector<int>{0, 1}));
+  CHECK(chordController->executeCommand(CommandIDs::a11yNextChordGroup));
+  CHECK((lastAuditionedKeys == std::vector<int>{2, 4}));
+  CHECK(chordController->executeCommand(CommandIDs::a11yPrevChordGroup));
+  CHECK((lastAuditionedKeys == std::vector<int>{0, 1}));
+  CHECK(chordController->handleKeyPress(juce::KeyPress(juce::KeyPress::rightKey)));
+  CHECK((lastAuditionedKeys == std::vector<int>{1}));
 }
 
 static void testPitchDrawingAccessibility()

@@ -1458,37 +1458,47 @@ MainComponent::MainComponent(bool enableAudioDevice)
     // The toolbar's Note / Cent follow a note being dragged; the render waits
     // for the release.
     refreshPolyphonicSelectionBar();
-    if (keyboardAuditionKey)
+    if (keyboardAuditionKeys)
       finishDraggedNoteAudition();
     auditionPolyphonicNotes(notes);
   };
-  pianoRoll.onPolyphonicKeyAuditionRequested = [this](int key, bool liveEdit)
+  pianoRoll.onPolyphonicKeyAuditionRequested = [this](const std::vector<int> &keys, bool liveEdit)
   {
-    if (keyboardAuditionKey)
+    if (keyboardAuditionKeys)
       finishDraggedNoteAudition();
-    if ((liveEdit && !dragAuditionEnabled) || !editorController || noteDragAuditionActive ||
-        (isPluginMode() && !onRequestDragAudition))
+    if (keys.empty() || (liveEdit && !dragAuditionEnabled) || !editorController ||
+        noteDragAuditionActive || (isPluginMode() && !onRequestDragAudition))
       return false;
     auto *project = getProject();
     const auto take = project ? project->getPolyphonicTake() : nullptr;
     if (!take || !take->hasAnalysis() || take->restoring)
       return false;
     const auto &edits = pianoRoll.getPolyphonicLayer().currentEdits();
-    const auto it = edits.find(key);
-    const auto edit = it == edits.end() ? polyphonic::NoteEdit{} : it->second;
-    if (edit.mute)
+    std::vector<int> playableKeys;
+    playableKeys.reserve(keys.size());
+    for (const int key : keys)
+    {
+      const auto it = edits.find(key);
+      const auto edit = it == edits.end() ? polyphonic::NoteEdit{} : it->second;
+      if (edit.mute)
+        continue;
+      const int source = polyphonic::sourceNote(key, edit);
+      if (source < 0 || source >= static_cast<int>(take->analysis->masks.size()) ||
+          take->analysis->masks[static_cast<size_t>(source)].partials.empty())
+        continue;
+      playableKeys.push_back(key);
+    }
+    if (playableKeys.empty())
       return false;
-    const int source = polyphonic::sourceNote(key, edit);
-    if (source < 0 || source >= static_cast<int>(take->analysis->masks.size()) ||
-        take->analysis->masks[static_cast<size_t>(source)].partials.empty())
-      return false;
+    std::sort(playableKeys.begin(), playableKeys.end());
+    playableKeys.erase(std::unique(playableKeys.begin(), playableKeys.end()), playableKeys.end());
     if (previewRegionActive)
       finishPreviewRegion(true);
-    keyboardAuditionKey = key;
-    auditionPolyphonicNotes({key}, true);
+    keyboardAuditionKeys = playableKeys;
+    auditionPolyphonicNotes(playableKeys, true);
     if (!noteDragAuditionActive)
     {
-      keyboardAuditionKey.reset();
+      keyboardAuditionKeys.reset();
       return false;
     }
     const double duration = framesToSeconds(noteDragAuditionEndFrame - noteDragAuditionStartFrame);
@@ -1499,9 +1509,9 @@ MainComponent::MainComponent(bool enableAudioDevice)
   {
     if (!editorController || !pianoRoll.isPolyphonicActive())
       return;
-    if (keyboardAuditionKey)
+    if (keyboardAuditionKeys)
       finishDraggedNoteAudition();
-    keyboardAuditionKey = audition.separated ? audition.note : -1;
+    keyboardAuditionKeys = audition.separated ? std::vector<int>{audition.note} : std::vector<int>{};
     playAssignment(audition);
     scheduleKeyboardAuditionEnd(500);
   };
@@ -3540,7 +3550,7 @@ juce::File MainComponent::createMidiDragFile()
 
 void MainComponent::play()
 {
-  if (keyboardAuditionKey)
+  if (keyboardAuditionKeys)
     finishDraggedNoteAudition();
   auto *project = getProject();
 
@@ -3636,7 +3646,7 @@ void MainComponent::pause()
 
 void MainComponent::stop()
 {
-  if (keyboardAuditionKey)
+  if (keyboardAuditionKeys)
     finishDraggedNoteAudition();
   if (previewRegionActive)
   {
@@ -3893,7 +3903,7 @@ void MainComponent::dispatchPendingDragAudition()
 void MainComponent::finishDraggedNoteAudition()
 {
   ++keyboardPreviewGeneration;
-  keyboardAuditionKey.reset();
+  keyboardAuditionKeys.reset();
   if (!noteDragAuditionActive)
     return;
 
@@ -4304,8 +4314,8 @@ void MainComponent::prerenderPolyphonicAudition()
 void MainComponent::updatePolyphonicAudition()
 {
   const auto notes = [this] {
-    if (keyboardAuditionKey)
-      return *keyboardAuditionKey == -1 ? std::vector<int>{} : std::vector<int>{*keyboardAuditionKey};
+    if (keyboardAuditionKeys)
+      return *keyboardAuditionKeys;
     auto dragged = pianoRoll.getPolyphonicLayer().getDraggedNotes();
     std::sort(dragged.begin(), dragged.end());
     return dragged;
@@ -4594,14 +4604,14 @@ void MainComponent::auditionAssignment()
 {
   if (!dragAuditionEnabled || editorController == nullptr || !pianoRoll.isPolyphonicActive())
     return;
-  if (keyboardAuditionKey)
+  if (keyboardAuditionKeys)
     finishDraggedNoteAudition();
   playAssignment(pianoRoll.getPolyphonicLayer().getAssignmentAudition());
 }
 
 void MainComponent::focusOfChildComponentChanged(FocusChangeType)
 {
-  if (keyboardAuditionKey && !hasKeyboardFocus(true))
+  if (keyboardAuditionKeys && !hasKeyboardFocus(true))
     finishDraggedNoteAudition();
 }
 
@@ -4610,7 +4620,7 @@ void MainComponent::scheduleKeyboardAuditionEnd(int delayMs)
   const auto generation = ++keyboardPreviewGeneration;
   juce::Component::SafePointer<MainComponent> safeThis(this);
   juce::Timer::callAfterDelay(delayMs, [safeThis, generation]() {
-    if (safeThis != nullptr && safeThis->keyboardAuditionKey &&
+    if (safeThis != nullptr && safeThis->keyboardAuditionKeys &&
         safeThis->keyboardPreviewGeneration == generation)
       safeThis->finishDraggedNoteAudition();
   });
@@ -4733,7 +4743,7 @@ void MainComponent::renderPolyphonicEdits(bool showProgress)
 void MainComponent::setPolyphonicAssignmentMode(bool enabled, bool reloadPlayback)
 {
   toolbar.getNoteAssignmentSlider().flushPendingBallCommit();
-  if (keyboardAuditionKey)
+  if (keyboardAuditionKeys)
     finishDraggedNoteAudition();
   auto *project = getProject();
   if (enabled && (project == nullptr || !project->isPolyphonic()))

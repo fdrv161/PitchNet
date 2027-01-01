@@ -3050,15 +3050,26 @@ bool PianoRollAccessibilityController::navigatePolyphonicChordGroup(int directio
     ensureNoteVisibleInViewport(target.startSeconds, target.endSeconds, target.midi);
     owner_.repaint();
 
-    if (autoPreviewOnNavigate_ && !target.muted)
-        playPolyphonicPreview(target.key, target.startSeconds, target.endSeconds);
-
     int clusterCount = 0;
+    std::vector<int> clusterKeys;
+    double clusterStart = target.startSeconds;
+    double clusterEnd = target.endSeconds;
     for (const auto& entry : ordered)
     {
         if (std::abs(entry.startSeconds - target.startSeconds) <= 0.03)
+        {
             ++clusterCount;
+            if (!entry.muted)
+            {
+                clusterKeys.push_back(entry.key);
+                clusterStart = std::min(clusterStart, entry.startSeconds);
+                clusterEnd = std::max(clusterEnd, entry.endSeconds);
+            }
+        }
     }
+
+    if (autoPreviewOnNavigate_ && !clusterKeys.empty())
+        playPolyphonicPreview(clusterKeys, clusterStart, clusterEnd);
 
     juce::String msg = MusicalSpeechFormatter::formatPitchAndCents(target.midi, refHz);
     if (clusterCount > 1)
@@ -3178,7 +3189,14 @@ bool PianoRollAccessibilityController::selectNoteAtPlayhead()
 
 void PianoRollAccessibilityController::playPolyphonicPreview(int key, double startSeconds, double endSeconds)
 {
-    if (owner_.onPolyphonicKeyAuditionRequested && owner_.onPolyphonicKeyAuditionRequested(key, false))
+    playPolyphonicPreview(std::vector<int>{key}, startSeconds, endSeconds);
+}
+
+void PianoRollAccessibilityController::playPolyphonicPreview(const std::vector<int>& keys,
+                                                             double startSeconds, double endSeconds)
+{
+    if (!keys.empty() && owner_.onPolyphonicKeyAuditionRequested &&
+        owner_.onPolyphonicKeyAuditionRequested(keys, false))
         return;
     const int start = std::max(0, secondsToFrames(static_cast<float>(startSeconds)));
     playSingleNoteAutoPreview(start, std::max(start + 1, secondsToFrames(static_cast<float>(endSeconds))));
@@ -3943,7 +3961,7 @@ bool PianoRollAccessibilityController::adjustPolyphonicProperty(PropertyMode mod
     juce::String msg = currentPropertyValueString(mode);
     const bool isEdgeAdjust = (mode == PropertyMode::NoteStart || mode == PropertyMode::NoteEnd);
     if (changed && owner_.onPolyphonicKeyAuditionRequested)
-        owner_.onPolyphonicKeyAuditionRequested(focusKey, true);
+        owner_.onPolyphonicKeyAuditionRequested({focusKey}, true);
     if (!changed)
         msg += " " + TR("a11y.limit");
     else if (isEdgeAdjust && focusKey >= 0)
