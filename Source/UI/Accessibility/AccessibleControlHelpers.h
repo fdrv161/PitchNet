@@ -107,7 +107,7 @@ inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::Key
         {
             // Sliders with an explicit interval snap values back to multiples of
             // that interval, so a tenth of the interval would round back to a no-op.
-            const double step = (mods.isAltDown() && !hasDiscreteInterval)
+            const double step = ((mods.isShiftDown() || mods.isAltDown()) && !hasDiscreteInterval)
                                     ? (baseStep * 0.1)
                                     : baseStep;
             applyValue(slider.getValue() + dir * step);
@@ -134,7 +134,8 @@ inline bool handleAccessibleSliderKeyPress(juce::Slider& slider, const juce::Key
             applyValue(maxVal);
             return true;
         }
-        if (code == juce::KeyPress::backspaceKey && slider.isDoubleClickReturnEnabled())
+        if ((code == juce::KeyPress::backspaceKey || code == juce::KeyPress::deleteKey) &&
+            slider.isDoubleClickReturnEnabled())
         {
             applyValue(slider.getDoubleClickReturnValue());
             return true;

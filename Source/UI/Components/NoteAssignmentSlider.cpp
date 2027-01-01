@@ -130,7 +130,7 @@ bool NoteAssignmentSlider::Proxy::keyPressed(const juce::KeyPress &key)
   else if (code == K::pageUpKey) adjust(pos + 0.10f);
   else if (code == K::homeKey) adjust(0.0f);
   else if (code == K::endKey) adjust(1.0f);
-  else if (code == K::backspaceKey)
+  else if (code == K::backspaceKey || code == K::deleteKey)
     adjust(positionOf(handle == Handle::ball ? slider.defaultBall : kDefaultBracket), true);
   else return false;
   return true;

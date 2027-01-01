@@ -178,6 +178,20 @@ static void testStage1UiAccessibilityPolish()
   CHECK(brightness->getValue() == 122.0);
   CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(*brightness, juce::KeyPress(juce::KeyPress::backspaceKey)));
   CHECK(brightness->getValue() == 100.0);
+  brightness->setValue(115.0, juce::dontSendNotification);
+  CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(*brightness, juce::KeyPress(juce::KeyPress::deleteKey)));
+  CHECK(brightness->getValue() == 100.0);
+
+  juce::Slider continuousSlider;
+  continuousSlider.setRange(0.0, 100.0);
+  continuousSlider.setDoubleClickReturnValue(true, 50.0);
+  continuousSlider.setValue(50.0, juce::dontSendNotification);
+  CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(
+      continuousSlider, juce::KeyPress(juce::KeyPress::upKey, juce::ModifierKeys::shiftModifier, 0)));
+  CHECK(std::abs(continuousSlider.getValue() - 50.1) < 1.0e-6);
+  CHECK(AccessibilityUI::handleAccessibleSliderKeyPress(
+      continuousSlider, juce::KeyPress(juce::KeyPress::deleteKey)));
+  CHECK(std::abs(continuousSlider.getValue() - 50.0) < 1.0e-6);
 }
 
 static juce::Component *findByTitle(juce::Component &parent, const juce::String &title)
